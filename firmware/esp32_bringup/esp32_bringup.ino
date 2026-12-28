@@ -234,10 +234,10 @@ static bool pcaInit() {
 }
 
 static void servoWriteWheel(int i, int speed) {
-  int us = 1500 + wheelTrimUs[i];
-  if (speed > 0) us += 50 + (speed * 450) / 255;         // 1550..2000 us
-  else if (speed < 0) us -= 50 + ((-speed) * 450) / 255; // 1450..1000 us
-  us = constrain(us, 500, 2500);
+  int us = 1500 + wheelTrimUs[i];   // 1500 us = stop for these 360 servos
+  if (speed > 0) us += 50 + (speed * (2400 - 1550)) / 255;         // 1550..2400 us
+  else if (speed < 0) us -= 50 + ((-speed) * (1450 - 600)) / 255;  // 1450..600 us
+  us = constrain(us, 600, 2400);
   if (pcaReady) {
     wheelPwm.setPWM(i, 0, (uint16_t)((uint32_t)us * 4096UL / 20000UL));
   } else {
