@@ -6,6 +6,8 @@ TileGuard is a small night-patrol sidewalk robot that finds the loose paving til
 
 > Find the hazard before someone's foot does.
 
+> **Current bench stage:** bring-up firmware on the ESP32-S3 N16R8 dev board (motors, MPU6050, bus servo, LEDs). Camera/SLAM and the Pi plan are deferred; see [`docs/ESP32_BRINGUP.md`](docs/ESP32_BRINGUP.md) and [`firmware/esp32_bringup/`](firmware/esp32_bringup/).
+
 ---
 
 ## The problem
@@ -107,10 +109,13 @@ ArUco markers / textured surround on the board give SLAM enough features to trac
 ```
 README.md                        project overview (this file)
 docs/
-  TILEGUARD_WIRING_BRIEF.md      pin map, power tree, caveats
-  tileguard_wiring.svg / .png    connection diagram
+  TILEGUARD_WIRING_BRIEF.md      Pi pin map, power tree, caveats
+  tileguard_wiring.svg / .png    Pi connection diagram
   DESIGN.md                      prototype mechanical/electrical design + build order
   SOFTWARE_PLAN.md               software architecture, modules, algorithms, tests
+  ESP32_BRINGUP.md               ESP32-S3 N16R8 bench wiring + serial test menu
+firmware/
+  esp32_bringup/esp32_bringup.ino  motors/IMU/bus-servo/LED bring-up sketch
 CAD/robot.sc                     SolidCraft model (baseplate + electronics mount)
 ```
 

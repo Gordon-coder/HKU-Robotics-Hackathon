@@ -1,0 +1,76 @@
+# ESP32-S3 N16R8 — Bench Bring-Up (motors, IMU, servos, LEDs)
+
+Board: ESP32-S3-DevKitC-1 N16R8 (16 MB flash, 8 MB octal PSRAM) or clone.
+Firmware: `firmware/esp32_bringup/esp32_bringup.ino` (Arduino core 3.3.12).
+Camera / SLAM and the TFT driver are deferred for this bench stage — this is for wiring and motor/servo/IMU checks.
+
+## Pin map (BCM-style GPIO numbers on the ESP32-S3)
+
+Avoided by design: GPIO0/3/45/46 (strapping), GPIO19/20 (native USB), GPIO26–32 (flash), GPIO35–37 (octal PSRAM on R8), GPIO43/44 (UART0 console).
+
+| Function | ESP32-S3 GPIO | Notes |
+|---|---|---|
+| I2C SDA | GPIO8 | MPU6050 at 0x68 |
+| I2C SCL | GPIO9 | 100 kHz safer for clones |
+| MPU6050 | 3V3, GND, AD0→GND | 3V3 only; pull-ups on module |
+| DRV8833 #1 A (FL) | AIN1 GPIO5, AIN2 GPIO6 | OUT1/OUT2 → FL motor leads |
+| DRV8833 #1 B (FR) | BIN1 GPIO7, BIN2 GPIO15 | OUT3/OUT4 → FR motor leads |
+| DRV8833 #2 A (RL) | AIN1 GPIO16, AIN2 GPIO17 | OUT1/OUT2 → RL motor leads |
+| DRV8833 #2 B (RR) | BIN1 GPIO18, BIN2 GPIO21 | OUT3/OUT4 → RR motor leads |
+| DRV8833 power | VCC→3V3, VM→battery+ (fused), nSLEEP→3V3, GND common | 100 µF across VM–GND each board |
+| Bus servo UART1 | TX GPIO14, RX GPIO47 | via half-duplex adapter, 1 Mbit default in firmware |
+| TFT (reserved) | SCK 12, MOSI 11, MISO 13, CS 10, DC 38, RST 39, BL 40 | not driven by bring-up sketch yet |
+| Onboard WS2812 | GPIO48 | test with `led r g b` |
+| External WS2812 | GPIO2 | 5 V LED + level shifter (3.3→5), 330 Ω + 470 µF |
+
+## Power
+
+- ESP32-S3: USB (native USB-C port) or the expansion power kit; 3.3 V logic only.
+- DRV8833 VM: separate battery pack (2S LiPo 7.4 V or 6 V, fused), common GND with the ESP32.
+- Never power motors from the ESP32 3V3 or 5 V pins.
+- Servo: 5–6 V BEC from the battery, common GND.
+- 100 µF (or larger) across each DRV8833 VM–GND; keep motor wires away from I2C.
+
+## Flash and monitor
+
+```bash
+cd firmware/esp32_bringup
+FQBN='esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi'
+arduino-cli compile --fqbn "$FQBN" --output-dir build
+arduino-cli upload -p /dev/ttyACM0 --fqbn "$FQBN" --input-dir build
+```
+
+Native-USB (303a:1001) note: after uploading, press RST/EN once (or replug) if the port stays silent; the onboard RGB should light dim blue. Serial output is USB CDC at 115200 baud (CDC On Boot must be enabled).
+
+## Serial menu
+
+| Command | What it does |
+|---|---|
+| `help` | List commands |
+| `scan` | I2C scan on GPIO8/9 (expects 0x68) |
+| `imu [n]` | Read WHO_AM_I + init + n samples (accel g, gyro dps, pitch/roll) |
+| `m <FL\|FR\|RL\|RR\|ALL> <fwd\|rev\|stop> [0-255]` | Drive one/wheel set |
+| `mt` | Auto motor test: each wheel fwd/rev + all-wheel ramp |
+| `ss` | Scan bus-servo IDs 1–20 (Feetech/STS ping protocol) |
+| `spos <id>` | Read position register (STS addr 0x38) |
+| `sload <id>` | Read load register (STS addr 0x3C) |
+| `led <r> <g> <b>` | Onboard WS2812 (GPIO48) |
+| `ledext <r> <g> <b>` | External WS2812 data on GPIO2 |
+| `stop` | Stop all motors |
+
+## Bring-up order
+
+1. Flash, press reset, confirm boot banner + `help` + `led 0 0 40` (onboard LED blue).
+2. Wire the MPU6050: 3V3, GND, SDA→GPIO8, SCL→GPIO9, AD0→GND. Run `scan` → expect `0x68`; `imu` → WHO_AM_I + changing pitch/roll when tilted.
+3. Wire the serial bus servo through the half-duplex adapter (TX GPIO14, RX GPIO47, servo 5–6 V BEC, common GND). Run `ss` → expect servo ID(s); `spos <id>` / `sload <id>` for feedback.
+4. Wire one DRV8833 + one motor; wheels raised. `m FL fwd 100`, `m FL rev 100`, `m FL stop`; check direction and wiring.
+5. Repeat per wheel, then run `mt` (all wheels, ramp).
+6. External WS2812 via level shifter: `ledext`.
+7. TFT test comes with the display driver library (pins reserved above).
+
+## Current status
+
+- Firmware compiles and uploads over `/dev/ttyACM0` (ESP32-S3 native USB JTAG/serial).
+- Serial menu verified; `help` and LED commands work.
+- `scan` found no I2C devices — MPU6050 not wired/detected yet (expected at this stage).
+- Motors and bus servo not wired/tested yet.

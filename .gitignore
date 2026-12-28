@@ -1,3 +1,4 @@
 *.lock
 .venv/*
 .env
+firmware/esp32_bringup/build/
