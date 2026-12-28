@@ -189,6 +189,13 @@ static const MotorPins MOTORS[] = {
 };
 static const int MOTOR_COUNT = sizeof(MOTORS) / sizeof(MOTORS[0]);
 
+// Wheel output mode: true = 360-deg continuous-rotation servos on each wheel's
+// IN1 pin (GPIO5/7/16/18) at 50 Hz; false = DRV8833/TB6612 H-bridge (analogWrite).
+// Default is servo mode since the bench has no DC drivers yet; switch with
+// the 'wheels dc' command when an H-bridge is fitted.
+static bool wheelServoMode = true;
+static int wheelTrimUs[MOTOR_COUNT] = {0, 0, 0, 0};
+
 // MPU6050 registers
 static const uint8_t MPU_ADDR = 0x68;
 static const uint8_t REG_WHO_AM_I = 0x75;
@@ -197,10 +204,26 @@ static const uint8_t REG_ACCEL_XOUT_H = 0x3B;
 
 // ---------------------------------------------------------------------------
 
+static uint32_t servoPulseDuty(int us) {
+  us = constrain(us, 500, 2500);
+  return (uint32_t)us * 65536UL / 20000UL;   // 50 Hz period = 20 ms
+}
+
+static void servoWriteWheel(int i, int speed) {
+  int us = 1500 + wheelTrimUs[i];
+  if (speed > 0) us += 50 + (speed * 450) / 255;         // 1550..2000 us
+  else if (speed < 0) us -= 50 + ((-speed) * 450) / 255; // 1450..1000 us
+  ledcWrite(MOTORS[i].in1, servoPulseDuty(us));
+}
+
 static void stopAllMotors() {
   for (int i = 0; i < MOTOR_COUNT; i++) {
-    analogWrite(MOTORS[i].in1, 0);
-    analogWrite(MOTORS[i].in2, 0);
+    if (wheelServoMode) {
+      servoWriteWheel(i, 0);          // 1500 us = stop/neutral
+    } else {
+      analogWrite(MOTORS[i].in1, 0);
+      analogWrite(MOTORS[i].in2, 0);
+    }
   }
 }
 
@@ -209,7 +232,9 @@ static void setMotor(const char *name, int speed) {
   speed = constrain(speed, -255, 255);
   for (int i = 0; i < MOTOR_COUNT; i++) {
     if (strcasecmp(name, MOTORS[i].name) == 0) {
-      if (speed >= 0) {
+      if (wheelServoMode) {
+        servoWriteWheel(i, speed);
+      } else if (speed >= 0) {
         analogWrite(MOTORS[i].in1, speed);
         analogWrite(MOTORS[i].in2, 0);
       } else {
@@ -220,6 +245,29 @@ static void setMotor(const char *name, int speed) {
     }
   }
   Log.print("unknown motor: "); Log.println(name);
+}
+
+static void setWheelMode(bool servos) {
+  if (servos == wheelServoMode) {
+    Log.println(servos ? "wheel mode already: 360 servos" : "wheel mode already: DC H-bridge");
+    return;
+  }
+  stopAllMotors();
+  wheelServoMode = servos;
+  for (int i = 0; i < MOTOR_COUNT; i++) {
+    pinMode(MOTORS[i].in1, OUTPUT);
+    pinMode(MOTORS[i].in2, OUTPUT);
+    if (servos) {
+      ledcAttach(MOTORS[i].in1, 50, 16);
+    } else {
+      ledcDetach(MOTORS[i].in1);
+      analogWrite(MOTORS[i].in1, 0);
+      analogWrite(MOTORS[i].in2, 0);
+    }
+  }
+  stopAllMotors();
+  Log.println(servos ? "wheel mode: 360-deg servos (50 Hz PWM on IN1 pins)"
+                     : "wheel mode: DC H-bridge (analogWrite)");
 }
 
 static void setAllMotors(int speed) {
@@ -234,6 +282,8 @@ static void printHelp() {
   Log.println("  imu [n]              read n MPU6050 samples (default 5)");
   Log.println("  sample (s)           one IMU sample for dashboard polling");
   Log.println("  m <FL|FR|RL|RR|ALL> <fwd|rev|stop> [0-255]");
+  Log.println("  wheels [dc|servo]    wheel output mode (default servo = 360 servos)");
+  Log.println("  trim <FL|FR|RL|RR|ALL> <us>  servo neutral trim offset (-100..100)");
   Log.println("  mt                   run automatic motor test (all wheels, ramp)");
   Log.println("  ss                   scan bus-servo IDs 1..20 (Feetech/STS ping)");
   Log.println("  spos <id>            read servo position (STS addr 0x38)");
@@ -533,6 +583,35 @@ static void handleLine(String line) {
     }
     return;
   }
+  if (cmd == "wheels") {
+    if (ntok < 2) {
+      Log.println(wheelServoMode ? "wheel mode: 360 servos (use 'wheels dc' for H-bridge)"
+                                 : "wheel mode: DC H-bridge (use 'wheels servo' for 360 servos)");
+      return;
+    }
+    String m = tok[1]; m.toLowerCase();
+    if (m == "servo" || m == "servos") setWheelMode(true);
+    else if (m == "dc") setWheelMode(false);
+    else Log.println("usage: wheels [dc|servo]");
+    return;
+  }
+  if (cmd == "trim") {
+    if (ntok < 3) { Log.println("usage: trim <FL|FR|RL|RR|ALL> <us offset -100..100>"); return; }
+    String who = tok[1]; who.toUpperCase();
+    int off = constrain(atoi(tok[2].c_str()), -100, 100);
+    bool any = false;
+    for (int i = 0; i < MOTOR_COUNT; i++) {
+      if (who == "ALL" || who == MOTORS[i].name) {
+        wheelTrimUs[i] += off;
+        wheelTrimUs[i] = constrain(wheelTrimUs[i], -150, 150);
+        any = true;
+        Log.print(MOTORS[i].name); Log.print(" trim = "); Log.println(wheelTrimUs[i]);
+      }
+    }
+    if (!any) Log.println("unknown wheel (FL|FR|RL|RR|ALL)");
+    if (wheelServoMode) stopAllMotors();
+    return;
+  }
   if (cmd == "mt") { motorTestAll(); return; }
   if (cmd == "ss") { servoScan(); return; }
   if (cmd == "spos" || cmd == "sload") {
@@ -589,9 +668,14 @@ void setup() {
   for (int i = 0; i < MOTOR_COUNT; i++) {
     pinMode(MOTORS[i].in1, OUTPUT);
     pinMode(MOTORS[i].in2, OUTPUT);
-    analogWrite(MOTORS[i].in1, 0);
-    analogWrite(MOTORS[i].in2, 0);
+    if (wheelServoMode) {
+      ledcAttach(MOTORS[i].in1, 50, 16);
+    } else {
+      analogWrite(MOTORS[i].in1, 0);
+      analogWrite(MOTORS[i].in2, 0);
+    }
   }
+  stopAllMotors();   // neutral pulse (1.5 ms) for servos; 0 for H-bridge
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   Wire.setClock(100000);   // 100 kHz is safer with MPU6050 clones
   Serial1.begin(SERVO_BAUD, SERIAL_8N1, PIN_SERVO_RX, PIN_SERVO_TX);

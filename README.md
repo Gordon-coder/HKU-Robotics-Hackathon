@@ -42,7 +42,7 @@ If something is in the way, the robot stops and waits. Camera frames are process
 |---|---|
 | **Chassis** | Purchased 4-wheel mecanum chassis, 4 DC gear motors |
 | **Brain** | Raspberry Pi 4/5 (40-pin GPIO, Raspberry Pi OS) |
-| **Motor drive** | 2× DRV8833 dual H-bridge — #1 drives FL/FR, #2 drives RL/RR |
+| **Motor drive** | 2× DRV8833 dual H-bridge — #1 drives FL/FR, #2 drives RL/RR (bench fallback: 4× 360° continuous-rotation servos, `wheels servo`, on GPIO5/7/16/18 — see docs/ESP32_BRINGUP.md) |
 | **Sensors** | MPU6050 IMU (clone) on I2C at 0x68 · camera (Pi CSI/USB) for visual-inertial SLAM + tile candidates |
 | **Press mechanism** | Sprung arm + small roller wheel; displacement and load read from the serial bus servo's position/load feedback |
 | **Marker** | Second serial bus servo (daisy-chained, ID 2) lowering a chalk tip |

@@ -88,7 +88,8 @@ The dashboard server auto-detects either port (`/dev/ttyACM*`, `/dev/ttyUSB*`, `
 - MPU6050 detected at 0x68 and streaming pitch/roll/accel/gyro earlier; after the BLE reflash a fresh scan currently reports no I2C devices — reseat the MPU6050 wiring (or check AD0/3V3) if it stays absent.
 - TFT test driver added (Adafruit GFX/ST7735/ILI9341; `tft st7735|ili9341` or dashboard TFT buttons) — verify against your panel.
 - Bluetooth BLE NUS link verified: dashboard connected over BLE (`TILEGUARD_TRANSPORT=ble`), LED command round-tripped.
-- Bus servo and motors still to be wired/tested.
+- Wheel outputs: servo mode implemented (default, 50 Hz PWM on GPIO5/7/16/18) plus DC H-bridge mode (`wheels dc`); wire servos next, or H-bridge boards if sourced.
+- Bus servo still to be wired/tested.
 
 ## Visual dashboard (optional)
 
@@ -99,6 +100,17 @@ python3 dashboard/server.py
 ```
 
 It shows a visual robot deck (tilts with the MPU6050 pitch/roll), artificial horizon, live IMU values, I2C device list, per-wheel motor buttons + auto test, bus-servo scan/position/load, LED colour picker, pin table and serial console. It polls `sample` for IMU and runs a quiet `scan` every ~6 s until the MPU6050 is found. Env overrides: `TILEGUARD_SERIAL`, `TILEGUARD_PORT`.
+
+## Wheels: 360° continuous-rotation servos (default) or DRV8833
+
+The wheel outputs support two modes, switched at runtime:
+
+- **`wheels servo` (default)** — 4× continuous-rotation servos as wheel motors. Signal leads go to the IN1 pins: FL GPIO5, FR GPIO7, RL GPIO16, RR GPIO18. Power the servos from a separate **5–6 V BEC (≥5 A)** with a common GND — never from the ESP32 3V3/5V pins. PWM is 50 Hz, 1500 µs neutral, ~1000/2000 µs full reverse/forward. Use a real 360° servo (e.g. MG996R 360 or a metal-gear continuous servo), not a 180° servo.
+- **`wheels dc`** — original DRV8833/TB6612 H-bridge mode: FL 5/6, FR 7/15, RL 16/17, RR 18/21, VM from a separate fused battery, common GND.
+
+Dashboard Motor buttons and the serial `m <wheel> <fwd|rev|stop> [duty]` commands work identically in both modes; duty maps to servo speed above a small deadband. Servos drift/creep at neutral → calibrate each wheel with `trim <FL|FR|RL|RR|ALL> <µs>` (e.g. `trim FL -8`).
+
+Servo caveats vs geared DC + H-bridge: lower torque/speed, coarse speed steps, no braking, stall current spikes; fine for a bench/demo robot, not ideal for heavy mecanum loads. Check `wheels` to see the active mode.
 
 ## Bluetooth (BLE) link
 
