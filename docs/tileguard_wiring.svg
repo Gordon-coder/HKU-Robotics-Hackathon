@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1270" viewBox="0 0 1600 1270" font-family="DejaVu Sans Mono, Liberation Mono, monospace">
-<rect width="1600" height="1270" fill="#ffffff"/>
-<rect x="12" y="12" width="1576" height="1246" rx="14" fill="none" stroke="#cbd5e1" stroke-width="1.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1160" viewBox="0 0 1600 1160" font-family="DejaVu Sans Mono, Liberation Mono, monospace">
+<rect width="1600" height="1160" fill="#ffffff"/>
+<rect x="12" y="12" width="1576" height="1136" rx="14" fill="none" stroke="#cbd5e1" stroke-width="1.5"/>
 <defs><marker id="arr-pwr5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/></marker></defs>
 <defs><marker id="arr-vm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#991b1b"/></marker></defs>
 <defs><marker id="arr-gnd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#111827"/></marker></defs>
@@ -10,9 +10,9 @@
 <defs><marker id="arr-pwm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#c026d3"/></marker></defs>
 <defs><marker id="arr-motor" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#92400e"/></marker></defs>
 <text x="40" y="46" font-size="25" font-weight="bold" fill="#0f172a" text-anchor="start" opacity="1.0">TILEGUARD — Raspberry Pi wiring map (prototype v1)</text>
-<text x="40" y="72" font-size="13" font-weight="normal" fill="#475569" text-anchor="start" opacity="1.0">Mecanum chassis · 2× DRV8833 · IMU · 2× laser ToF (I2C) · SPI TFT · serial bus servo · addressable LED · camera</text>
-<text x="40" y="95" font-size="12.5" font-weight="bold" fill="#64748b" text-anchor="start" opacity="1.0">ESP32-S3 is OPTIONAL — leave unconnected unless a subsystem truly needs it.</text>
-<rect x="1076" y="20" width="480" height="84" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+<text x="40" y="72" font-size="12.8" font-weight="normal" fill="#475569" text-anchor="start" opacity="1.0">Mecanum chassis · 2× DRV8833 · MPU6050 IMU · camera (visual-inertial SLAM) · SPI TFT · serial bus servo · addressable LED</text>
+<text x="40" y="95" font-size="12.2" font-weight="bold" fill="#64748b" text-anchor="start" opacity="1.0">No laser lidar/ToF — SLAM from camera + IMU; press sensing from bus-servo position feedback. ESP32-S3 optional.</text>
+<rect x="1076" y="20" width="504" height="84" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
 <line x1="1090" y1="38" x2="1116" y2="38" stroke="#dc2626" stroke-width="4" stroke-linecap="round"/>
 <text x="1123" y="42" font-size="10.5" font-weight="normal" fill="#334155" text-anchor="start" opacity="1.0">5V</text>
 <line x1="1210" y1="38" x2="1236" y2="38" stroke="#991b1b" stroke-width="4" stroke-linecap="round"/>
@@ -46,7 +46,7 @@
 <text x="54" y="331" font-size="11.5" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">battery in → fused VM rail</text>
 <text x="54" y="350" font-size="11.5" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">buck → 5 V 5 A → Pi (pin 2/4)</text>
 <text x="54" y="369" font-size="11.5" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">5 V BEC → servo + LED + TFT</text>
-<text x="54" y="388" font-size="11.5" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">Pi&#x27;s 3V3 → sensors + shifter</text>
+<text x="54" y="388" font-size="11.5" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">Pi&#x27;s 3V3 → MPU6050 + shifter</text>
 <text x="54" y="415" font-size="11.5" font-weight="bold" fill="#1e293b" text-anchor="start" opacity="1.0">ONE STAR GND POINT — all boards</text>
 <text x="54" y="434" font-size="11.5" font-weight="bold" fill="#1e293b" text-anchor="start" opacity="1.0">never power motors from Pi 5V</text>
 <path d="M 155 192 L 155 212" fill="none" stroke="#991b1b" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
@@ -73,74 +73,59 @@
 <line x1="338" y1="490" x2="662" y2="490" stroke="#bfdbfe" stroke-width="1"/>
 <text x="342" y="512" font-size="12.4" font-weight="normal" fill="#0f172a" text-anchor="start" opacity="1.0">MOTOR PINS → DRV8833 #1 &amp; #2</text>
 <text x="342" y="542" font-size="12.4" font-weight="normal" fill="#0f172a" text-anchor="start" opacity="1.0">5V: pin 2/4   3V3: pin 1/17   GND: pin 6</text>
-<text x="342" y="238" font-size="10.2" font-weight="normal" fill="#64748b" text-anchor="start" opacity="1.0">shared I2C bus · 3V3 logic</text>
+<text x="342" y="238" font-size="10.2" font-weight="normal" fill="#64748b" text-anchor="start" opacity="1.0">MPU6050 only (0x68) · 3V3</text>
 <text x="342" y="390" font-size="10.2" font-weight="normal" fill="#64748b" text-anchor="start" opacity="1.0">3V3 UART (disable serial console)</text>
 <text x="342" y="460" font-size="10.2" font-weight="normal" fill="#64748b" text-anchor="start" opacity="1.0">for LED data (3V3 → 5V shifter)</text>
 <path d="M 270 356 L 296 356 L 296 510 L 320 510" fill="none" stroke="#dc2626" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-pwr5)"/>
 <rect x="268" y="330.5" width="33.39" height="18.5" rx="3" fill="#ffffff" opacity="0.92"/>
 <text x="272" y="344" font-size="11.5" font-weight="bold" fill="#dc2626" text-anchor="start" opacity="1.0">5 V</text>
 <path d="M 270 368 L 290 368 L 290 524 L 320 524" fill="none" stroke="#111827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-gnd)"/>
-<rect x="1040" y="120" width="520" height="88" rx="9" fill="#ffffff"/>
-<rect x="1040" y="120" width="520" height="88" rx="9" fill="#ecfdf5" stroke="#047857" stroke-width="2"/>
+<rect x="1040" y="120" width="520" height="94" rx="9" fill="#ffffff"/>
+<rect x="1040" y="120" width="520" height="94" rx="9" fill="#ecfdf5" stroke="#047857" stroke-width="2"/>
 <rect x="1042" y="122" width="516" height="30" rx="7" fill="#047857" opacity="0.12"/>
-<text x="1054" y="143" font-size="14.5" font-weight="bold" fill="#047857" text-anchor="start" opacity="1.0">IMU — I2C</text>
-<text x="1054" y="169" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">3V3 (pin 1) · GND · SDA→GPIO2 · SCL→GPIO3</text>
-<text x="1054" y="188" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">AD0→GND → addr 0x68 (INT unused)</text>
-<rect x="1040" y="224" width="520" height="92" rx="9" fill="#ffffff"/>
-<rect x="1040" y="224" width="520" height="92" rx="9" fill="#ecfdf5" stroke="#047857" stroke-width="2"/>
-<rect x="1042" y="226" width="516" height="30" rx="7" fill="#047857" opacity="0.12"/>
-<text x="1054" y="247" font-size="14.5" font-weight="bold" fill="#047857" text-anchor="start" opacity="1.0">TOF FRONT — laser ToF (VL53L1X, I2C)</text>
-<text x="1054" y="273" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">3V3 · GND · SDA/SCL shared bus</text>
-<text x="1054" y="292" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">XSHUT→GPIO23 (pin 16) → re-address 0x30</text>
-<rect x="1040" y="332" width="520" height="92" rx="9" fill="#ffffff"/>
-<rect x="1040" y="332" width="520" height="92" rx="9" fill="#ecfdf5" stroke="#047857" stroke-width="2"/>
-<rect x="1042" y="334" width="516" height="30" rx="7" fill="#047857" opacity="0.12"/>
-<text x="1054" y="355" font-size="14.5" font-weight="bold" fill="#047857" text-anchor="start" opacity="1.0">TOF REAR — laser ToF (VL53L1X, I2C)</text>
-<text x="1054" y="381" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">3V3 · GND · SDA/SCL shared bus</text>
-<text x="1054" y="400" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">XSHUT→GPIO24 (pin 18) → stays 0x29</text>
-<rect x="1040" y="440" width="520" height="116" rx="9" fill="#ffffff"/>
-<rect x="1040" y="440" width="520" height="116" rx="9" fill="#f5f3ff" stroke="#6d28d9" stroke-width="2"/>
-<rect x="1042" y="442" width="516" height="30" rx="7" fill="#6d28d9" opacity="0.12"/>
-<text x="1054" y="463" font-size="14.5" font-weight="bold" fill="#6d28d9" text-anchor="start" opacity="1.0">COLOUR TFT — SPI (ST7735 / ILI9341)</text>
-<text x="1054" y="489" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">3V3 · GND · SCLK→GPIO11 · MOSI→GPIO10</text>
-<text x="1054" y="508" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">CS→GPIO8 (CE0) · DC→GPIO25 · RST→GPIO27</text>
-<text x="1054" y="527" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">BL→3V3 (or GPIO17 via 100 Ω) · MISO optional</text>
-<rect x="1040" y="572" width="520" height="110" rx="9" fill="#ffffff"/>
-<rect x="1040" y="572" width="520" height="110" rx="9" fill="#f5f3ff" stroke="#6d28d9" stroke-width="2"/>
-<rect x="1042" y="574" width="516" height="30" rx="7" fill="#6d28d9" opacity="0.12"/>
-<text x="1054" y="595" font-size="14.5" font-weight="bold" fill="#6d28d9" text-anchor="start" opacity="1.0">ADDRESSABLE LED (WS2812) + LEVEL CONVERTER</text>
-<text x="1054" y="621" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">Pi GPIO18 (3V3) → level shifter LV1</text>
-<text x="1054" y="640" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">shifter HV1 → 330 Ω → LED DIN (HV ref = 5 V)</text>
-<text x="1054" y="659" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">LED VDD = 5 V · GND common · 470 µF cap</text>
-<rect x="1040" y="698" width="520" height="104" rx="9" fill="#ffffff"/>
-<rect x="1040" y="698" width="520" height="104" rx="9" fill="#f5f3ff" stroke="#6d28d9" stroke-width="2"/>
-<rect x="1042" y="700" width="516" height="30" rx="7" fill="#6d28d9" opacity="0.12"/>
-<text x="1054" y="721" font-size="14.5" font-weight="bold" fill="#6d28d9" text-anchor="start" opacity="1.0">SERIAL BUS SERVO + half-duplex adapter</text>
-<text x="1054" y="747" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">GPIO14 TX (pin 8) / GPIO15 RX (pin 10) → adapter</text>
-<text x="1054" y="766" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">adapter → servo bus daisy-chain (press arm, chalk)</text>
-<text x="1054" y="785" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">servo power = 5–6 V BEC, common GND (not Pi 5V!)</text>
-<rect x="1040" y="818" width="520" height="86" rx="9" fill="#ffffff"/>
-<rect x="1040" y="818" width="520" height="86" rx="9" fill="#f5f3ff" stroke="#6d28d9" stroke-width="2"/>
-<rect x="1042" y="820" width="516" height="30" rx="7" fill="#6d28d9" opacity="0.12"/>
-<text x="1054" y="841" font-size="14.5" font-weight="bold" fill="#6d28d9" text-anchor="start" opacity="1.0">CAMERA</text>
-<text x="1054" y="867" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">Pi CSI ribbon (or USB port) — no GPIO used</text>
-<text x="1054" y="886" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">If module is ESP32 DVP camera → via ESP32-S3 (dashed)</text>
-<path d="M 680 209 L 960 209" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 960 164 L 960 378" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 960 164 L 1040 164" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-i2c)"/>
-<path d="M 960 270 L 1040 270" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-i2c)"/>
-<path d="M 960 378 L 1040 378" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-i2c)"/>
-<rect x="700" y="186" width="184" height="19" rx="3" fill="#ffffff" opacity="0.92"/>
-<text x="704" y="200" font-size="11.5" font-weight="bold" fill="#2563eb" text-anchor="start" opacity="1.0">I2C1 shared bus (SDA/SCL)</text>
-<path d="M 680 300 L 940 300 L 940 498 L 1040 498" fill="none" stroke="#7c3aed" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-spi)"/>
-<rect x="942" y="460.5" width="40.519999999999996" height="18.5" rx="3" fill="#ffffff" opacity="0.92"/>
-<text x="946" y="474" font-size="11.5" font-weight="bold" fill="#7c3aed" text-anchor="start" opacity="1.0">SPI0</text>
-<path d="M 680 472 L 928 472 L 928 627 L 1040 627" fill="none" stroke="#c026d3" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-pwm)"/>
-<rect x="930" y="589.5" width="69.03999999999999" height="18.5" rx="3" fill="#ffffff" opacity="0.92"/>
-<text x="934" y="603" font-size="11.5" font-weight="bold" fill="#c026d3" text-anchor="start" opacity="1.0">PWM/data</text>
-<path d="M 680 419 L 916 419 L 916 750 L 1040 750" fill="none" stroke="#059669" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-uart)"/>
-<rect x="918" y="714.5" width="40.519999999999996" height="18.5" rx="3" fill="#ffffff" opacity="0.92"/>
-<text x="922" y="728" font-size="11.5" font-weight="bold" fill="#059669" text-anchor="start" opacity="1.0">UART</text>
+<text x="1054" y="143" font-size="14.5" font-weight="bold" fill="#047857" text-anchor="start" opacity="1.0">MPU6050 IMU (clone) — I2C 0x68</text>
+<text x="1054" y="169" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">3V3 (pin 1) · GND · SDA→GPIO2 · SCL→GPIO3 · AD0→GND</text>
+<text x="1054" y="188" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">raw accel/gyro · no DMP · fused in software</text>
+<rect x="1040" y="230" width="520" height="114" rx="9" fill="#ffffff"/>
+<rect x="1040" y="230" width="520" height="114" rx="9" fill="#ecfdf5" stroke="#047857" stroke-width="2"/>
+<rect x="1042" y="232" width="516" height="30" rx="7" fill="#047857" opacity="0.12"/>
+<text x="1054" y="253" font-size="14.5" font-weight="bold" fill="#047857" text-anchor="start" opacity="1.0">CAMERA — visual-inertial SLAM</text>
+<text x="1054" y="279" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">Pi CSI ribbon or USB port — no GPIO</text>
+<text x="1054" y="298" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">SLAM: camera + MPU6050 pose + sparse map</text>
+<text x="1054" y="317" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">If ESP32 DVP module → bridge via ESP32-S3</text>
+<rect x="1040" y="360" width="520" height="116" rx="9" fill="#ffffff"/>
+<rect x="1040" y="360" width="520" height="116" rx="9" fill="#f5f3ff" stroke="#6d28d9" stroke-width="2"/>
+<rect x="1042" y="362" width="516" height="30" rx="7" fill="#6d28d9" opacity="0.12"/>
+<text x="1054" y="383" font-size="14.5" font-weight="bold" fill="#6d28d9" text-anchor="start" opacity="1.0">COLOUR TFT — SPI (ST7735 / ILI9341)</text>
+<text x="1054" y="409" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">3V3 · GND · SCLK→GPIO11 · MOSI→GPIO10</text>
+<text x="1054" y="428" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">CS→GPIO8 (CE0) · DC→GPIO25 · RST→GPIO27</text>
+<text x="1054" y="447" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">BL→3V3 (or GPIO17 via 100 Ω) · MISO optional</text>
+<rect x="1040" y="492" width="520" height="110" rx="9" fill="#ffffff"/>
+<rect x="1040" y="492" width="520" height="110" rx="9" fill="#f5f3ff" stroke="#6d28d9" stroke-width="2"/>
+<rect x="1042" y="494" width="516" height="30" rx="7" fill="#6d28d9" opacity="0.12"/>
+<text x="1054" y="515" font-size="14.5" font-weight="bold" fill="#6d28d9" text-anchor="start" opacity="1.0">ADDRESSABLE LED (WS2812) + LEVEL CONVERTER</text>
+<text x="1054" y="541" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">Pi GPIO18 (3V3) → level shifter LV1</text>
+<text x="1054" y="560" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">shifter HV1 → 330 Ω → LED DIN (HV ref = 5 V)</text>
+<text x="1054" y="579" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">LED VDD = 5 V · GND common · 470 µF cap</text>
+<rect x="1040" y="618" width="520" height="120" rx="9" fill="#ffffff"/>
+<rect x="1040" y="618" width="520" height="120" rx="9" fill="#f5f3ff" stroke="#6d28d9" stroke-width="2"/>
+<rect x="1042" y="620" width="516" height="30" rx="7" fill="#6d28d9" opacity="0.12"/>
+<text x="1054" y="641" font-size="14.5" font-weight="bold" fill="#6d28d9" text-anchor="start" opacity="1.0">SERIAL BUS SERVO + half-duplex adapter</text>
+<text x="1054" y="667" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">GPIO14 TX (pin 8) / GPIO15 RX (pin 10) → adapter</text>
+<text x="1054" y="686" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">press arm: torque-limited move + position feedback</text>
+<text x="1054" y="705" font-size="11.8" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">marker = 2nd daisy-chained servo · 5–6 V BEC + GND</text>
+<path d="M 680 209 L 960 209 L 960 196 L 1040 196" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-i2c)"/>
+<rect x="700" y="186.5" width="83.3" height="18.5" rx="3" fill="#ffffff" opacity="0.92"/>
+<text x="704" y="200" font-size="11.5" font-weight="bold" fill="#2563eb" text-anchor="start" opacity="1.0">I2C1 — IMU</text>
+<path d="M 680 300 L 940 300 L 940 418 L 1040 418" fill="none" stroke="#7c3aed" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-spi)"/>
+<rect x="942" y="380.5" width="40.519999999999996" height="18.5" rx="3" fill="#ffffff" opacity="0.92"/>
+<text x="946" y="394" font-size="11.5" font-weight="bold" fill="#7c3aed" text-anchor="start" opacity="1.0">SPI0</text>
+<path d="M 680 472 L 928 472 L 928 547 L 1040 547" fill="none" stroke="#c026d3" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-pwm)"/>
+<rect x="930" y="509.5" width="69.03999999999999" height="18.5" rx="3" fill="#ffffff" opacity="0.92"/>
+<text x="934" y="523" font-size="11.5" font-weight="bold" fill="#c026d3" text-anchor="start" opacity="1.0">PWM/data</text>
+<path d="M 680 419 L 916 419 L 916 678 L 1040 678" fill="none" stroke="#059669" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-uart)"/>
+<rect x="918" y="640.5" width="40.519999999999996" height="18.5" rx="3" fill="#ffffff" opacity="0.92"/>
+<text x="922" y="654" font-size="11.5" font-weight="bold" fill="#059669" text-anchor="start" opacity="1.0">UART</text>
 <rect x="320" y="606" width="360" height="152" rx="9" fill="#ffffff"/>
 <rect x="320" y="606" width="360" height="152" rx="9" fill="#fef2f2" stroke="#b91c1c" stroke-width="2"/>
 <rect x="322" y="608" width="356" height="30" rx="7" fill="#b91c1c" opacity="0.12"/>
@@ -204,22 +189,25 @@
 <text x="54" y="925" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">• hard real-time control</text>
 <text x="54" y="944" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">Connects via USB-serial to Pi</text>
 <text x="54" y="963" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">(share GND if used)</text>
-<rect x="1040" y="940" width="520" height="270" rx="9" fill="#ffffff"/>
-<rect x="1040" y="940" width="520" height="270" rx="9" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
-<rect x="1042" y="942" width="516" height="30" rx="7" fill="#94a3b8" opacity="0.12"/>
-<text x="1054" y="963" font-size="13.5" font-weight="bold" fill="#94a3b8" text-anchor="start" opacity="1.0">WIRING NOTES</text>
-<text x="1054" y="989" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">1. Enable I2C + SPI in raspi-config; disable serial</text>
-<text x="1054" y="1008" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   console/login shell for UART on GPIO14/15.</text>
-<text x="1054" y="1027" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">2. VL53L1X addressing: hold both XSHUT low at boot,</text>
-<text x="1054" y="1046" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   release front → set 0x30 → release rear (0x29).</text>
-<text x="1054" y="1065" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">3. Pi GPIO is 3.3 V only — level-shift anything 5 V</text>
-<text x="1054" y="1084" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   (WS2812 DIN, 5 V TFT logic).</text>
-<text x="1054" y="1103" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">4. Separate high-current paths: motor VM and servo</text>
-<text x="1054" y="1122" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   BEC from battery; Pi from its own 5 V buck.</text>
-<text x="1054" y="1141" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">5. Single-point star ground at power board.</text>
-<text x="1054" y="1160" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">6. Twist motor wires; keep away from I2C/SPI.</text>
-<text x="1054" y="1179" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">7. ToF sensors are not in your parts list — add</text>
-<text x="1054" y="1198" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   2× VL53L1X for the tile-scan step.</text>
-<text x="40" y="1060" font-size="11.5" font-weight="normal" fill="#475569" text-anchor="start" opacity="1.0">Assumes Raspberry Pi 4 or 5 (BCM numbering; physical pin in brackets). All grounds MUST be common.</text>
-<text x="40" y="1082" font-size="11" font-weight="normal" fill="#94a3b8" text-anchor="start" opacity="1.0">TileGuard prototype — connection diagram for HKU Robotics Hackathon, Team 26.</text>
+<rect x="1040" y="752" width="520" height="336" rx="9" fill="#ffffff"/>
+<rect x="1040" y="752" width="520" height="336" rx="9" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+<rect x="1042" y="754" width="516" height="30" rx="7" fill="#94a3b8" opacity="0.12"/>
+<text x="1054" y="775" font-size="13.5" font-weight="bold" fill="#94a3b8" text-anchor="start" opacity="1.0">WIRING NOTES</text>
+<text x="1054" y="801" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">1. raspi-config: I2C on, SPI on, serial port on,</text>
+<text x="1054" y="820" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   serial console/login shell off (UART 14/15).</text>
+<text x="1054" y="839" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">2. MPU6050 clone: AD0→GND = 0x68; read raw</text>
+<text x="1054" y="858" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   accel/gyro (clone DMP is unreliable); calibrate</text>
+<text x="1054" y="877" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   gyro bias at rest; 3V3 only; foam-mount it.</text>
+<text x="1054" y="896" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">3. Camera: CSI ribbon (both latches) or USB;</text>
+<text x="1054" y="915" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   enable camera in raspi-config; needs a</text>
+<text x="1054" y="934" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   feature-rich view for SLAM (not blank floor).</text>
+<text x="1054" y="953" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">4. Pi GPIO is 3.3 V only — level-shift 5 V logic</text>
+<text x="1054" y="972" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   (WS2812 DIN, 5 V TFT boards).</text>
+<text x="1054" y="991" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">5. Separate high-current paths: VM and servo</text>
+<text x="1054" y="1010" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   BEC from battery; Pi own 5 V buck; star GND.</text>
+<text x="1054" y="1029" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">6. Bus servo: check ID + baud; read position/load</text>
+<text x="1054" y="1048" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">   for press travel; marker is a 2nd servo ID.</text>
+<text x="1054" y="1067" font-size="11.2" font-weight="normal" fill="#1e293b" text-anchor="start" opacity="1.0">7. Twist motor wires; keep away from I2C/SPI/CSI.</text>
+<text x="40" y="1076" font-size="11.5" font-weight="normal" fill="#475569" text-anchor="start" opacity="1.0">Assumes Raspberry Pi 4 or 5 (BCM numbering; physical pin in brackets). All grounds MUST be common.</text>
+<text x="40" y="1098" font-size="11" font-weight="normal" fill="#94a3b8" text-anchor="start" opacity="1.0">TileGuard prototype — connection diagram for HKU Robotics Hackathon, Team 26.</text>
 </svg>
