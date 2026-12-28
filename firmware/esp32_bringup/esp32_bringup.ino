@@ -7,6 +7,10 @@
 // the ESP32 3V3/5V pins.
 
 #include <Wire.h>
+#include <SPI.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7735.h>
+#include <Adafruit_ILI9341.h>
 #include <math.h>
 
 // ---------------- Pin map (keep in sync with docs/ESP32_BRINGUP.md) ----------
@@ -42,6 +46,11 @@ static const int PIN_TFT_BL = 40;
 // LEDs
 static const int PIN_LED_EXT = 2;     // external WS2812 data via level shifter
 static const int PIN_LED_ONBOARD = 48; // DevKitC-1 onboard WS2812
+
+// TFT driver state (initialised on demand by the 'tft' command)
+static Adafruit_ST7735 *tft7735 = nullptr;
+static Adafruit_ILI9341 *tft9341 = nullptr;
+static Adafruit_GFX *tft = nullptr;
 
 struct MotorPins { const char *name; int in1; int in2; };
 static const MotorPins MOTORS[] = {
@@ -103,6 +112,9 @@ static void printHelp() {
   Serial.println("  sload <id>           read servo load (STS addr 0x3C)");
   Serial.println("  led <r> <g> <b>      onboard RGB (0-255 each; 0 0 0 = off)");
   Serial.println("  ledext <r> <g> <b>   external WS2812 on GPIO2 (needs 5V + shifter)");
+  Serial.println("  tft st7735 [tab]     TFT test pattern: tab=black|green|red|144");
+  Serial.println("  tft ili9341          TFT test pattern (ILI9341 240x320)");
+  Serial.println("  tft off              clear display");
   Serial.println("  stop                 stop all motors immediately");
   Serial.println("=======================================");
 }
@@ -288,6 +300,53 @@ static void motorTestAll() {
   Serial.println("Motor auto-test done.");
 }
 
+// --------------------------------- TFT --------------------------------------
+
+static void tftDrawTest(Adafruit_GFX *g, int w, int h, const char *driver) {
+  g->fillScreen(ST77XX_RED);   delay(350);
+  g->fillScreen(ST77XX_GREEN); delay(350);
+  g->fillScreen(ST77XX_BLUE);  delay(350);
+  g->fillScreen(ST77XX_BLACK);
+  g->setTextColor(ST77XX_WHITE);
+  g->setTextSize(2);
+  g->setCursor(8, 16);
+  g->println("TileGuard");
+  g->setTextSize(1);
+  g->setCursor(8, 42);
+  g->print("TFT OK: ");
+  g->println(driver);
+  g->print("SPI pins SCK12 MOSI11 MISO13 CS10 DC38 RST39 BL40");
+  g->drawRect(0, 0, w, h, ST77XX_CYAN);
+  g->drawLine(0, 0, w, h, ST77XX_YELLOW);
+  g->drawLine(w, 0, 0, h, ST77XX_MAGENTA);
+}
+
+static bool tftStartST7735(const String &tab) {
+  if (!tft7735) tft7735 = new Adafruit_ST7735(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
+  uint8_t init = INITR_BLACKTAB;
+  const char *tabName = "black";
+  if (tab == "green") { init = INITR_GREENTAB; tabName = "green"; }
+  else if (tab == "red") { init = INITR_REDTAB; tabName = "red"; }
+  else if (tab == "144") { init = INITR_144GREENTAB; tabName = "144-green"; }
+  tft7735->initR(init);
+  tft7735->setRotation(1);
+  tft = tft7735;
+  tftDrawTest(tft, tft7735->width(), tft7735->height(), "ST7735");
+  Serial.print("tft: ST7735 init + test pattern drawn (tab=");
+  Serial.print(tabName); Serial.println("; 128x160)");
+  return true;
+}
+
+static bool tftStartILI9341() {
+  if (!tft9341) tft9341 = new Adafruit_ILI9341(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
+  tft9341->begin();
+  tft9341->setRotation(1);
+  tft = tft9341;
+  tftDrawTest(tft, tft9341->width(), tft9341->height(), "ILI9341");
+  Serial.println("tft: ILI9341 init + test pattern drawn (240x320)");
+  return true;
+}
+
 static void handleLine(String line) {
   line.trim();
   if (line.length() == 0) return;
@@ -371,6 +430,26 @@ static void handleLine(String line) {
     Serial.print("wrote RGB to GPIO"); Serial.println(pin);
     return;
   }
+  if (cmd == "tft") {
+    if (ntok < 2) {
+      Serial.println("usage: tft st7735 [black|green|red|144] | tft ili9341 | tft off");
+      return;
+    }
+    String kind = tok[1]; kind.toLowerCase();
+    String tab = (ntok >= 3) ? tok[2] : String("");
+    tab.toLowerCase();
+    if (kind == "off") {
+      if (tft) tft->fillScreen(0);
+      Serial.println("tft cleared");
+    } else if (kind == "st7735") {
+      tftStartST7735(tab);
+    } else if (kind == "ili9341") {
+      tftStartILI9341();
+    } else {
+      Serial.println("unknown tft driver (st7735 | ili9341 | off)");
+    }
+    return;
+  }
   if (cmd == "pins") { printMotors(); return; }
   Serial.print("unknown command: "); Serial.println(line);
 }
@@ -389,7 +468,12 @@ void setup() {
   Wire.setClock(100000);   // 100 kHz is safer with MPU6050 clones
   Serial1.begin(SERVO_BAUD, SERIAL_8N1, PIN_SERVO_RX, PIN_SERVO_TX);
 
-  digitalWrite(PIN_TFT_CS, HIGH);  // TFT idle; display driver comes later
+  // TFT pins idle: CS high, backlight on, SPI bus mapped to our pins
+  pinMode(PIN_TFT_CS, OUTPUT); digitalWrite(PIN_TFT_CS, HIGH);
+  pinMode(PIN_TFT_DC, OUTPUT);
+  pinMode(PIN_TFT_RST, OUTPUT); digitalWrite(PIN_TFT_RST, HIGH);
+  pinMode(PIN_TFT_BL, OUTPUT); digitalWrite(PIN_TFT_BL, HIGH);
+  SPI.begin(PIN_TFT_SCK, PIN_TFT_MISO, PIN_TFT_MOSI, PIN_TFT_CS);
 
   neopixelWrite(PIN_LED_ONBOARD, 0, 0, 20);  // dim blue = booted
   Serial.println();

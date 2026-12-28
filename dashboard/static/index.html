@@ -328,6 +328,14 @@
       <tr><td>LED onboard</td><td><code>GPIO48</code> · external <code>GPIO2</code> via shifter</td></tr>
       <tr><td>TFT</td><td><code>SCK12 MOSI11 MISO13 CS10 DC38 RST39 BL40</code></td></tr>
     </table>
+    <div class="row" style="margin-top:10px">
+      <span class="muted">TFT test:</span>
+      <button data-tft="st7735 black">ST7735</button>
+      <button data-tft="st7735 green">ST7735 green</button>
+      <button data-tft="st7735 red">ST7735 red</button>
+      <button data-tft="ili9341">ILI9341</button>
+      <button class="ghost" data-tft="off">Clear</button>
+    </div>
   </section>
 
   <!-- SERVO -->
@@ -586,6 +594,15 @@ $('ledExt').onclick = () => api('/api/led', Object.assign({ ext: true }, ledArgs
 $('ledOff').onclick = () => api('/api/led', { r: 0, g: 0, b: 0, ext: false }).then(refresh).catch(e => toast(e.message));
 
 $('clearLog').onclick = () => { $('console').innerHTML = ''; };
+
+document.querySelectorAll('[data-tft]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const opts = btn.dataset.tft.split(' ');
+    const cmd = 'tft ' + opts.join(' ');
+    try { const r = await api('/api/cmd', { cmd }); refresh(); toast('TFT: ' + cmd); }
+    catch (e) { toast(e.message); }
+  });
+});
 
 refresh();
 setInterval(refresh, 600);

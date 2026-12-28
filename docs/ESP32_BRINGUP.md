@@ -66,6 +66,9 @@ The dashboard server auto-detects either port (`/dev/ttyACM*`, `/dev/ttyUSB*`, `
 | `sload <id>` | Read load register (STS addr 0x3C) |
 | `led <r> <g> <b>` | Onboard WS2812 (GPIO48) |
 | `ledext <r> <g> <b>` | External WS2812 data on GPIO2 |
+| `tft st7735 [black\|green\|red\|144]` | ST7735 init + colour bars/text test pattern |
+| `tft ili9341` | ILI9341 init + test pattern |
+| `tft off` | Blank the display |
 | `stop` | Stop all motors |
 
 ## Bring-up order
@@ -76,14 +79,15 @@ The dashboard server auto-detects either port (`/dev/ttyACM*`, `/dev/ttyUSB*`, `
 4. Wire one DRV8833 + one motor; wheels raised. `m FL fwd 100`, `m FL rev 100`, `m FL stop`; check direction and wiring.
 5. Repeat per wheel, then run `mt` (all wheels, ramp).
 6. External WS2812 via level shifter: `ledext`.
-7. TFT test comes with the display driver library (pins reserved above).
+7. TFT: wire SCK12/MOSI11/CS10/DC38/RST39/BL40 (3V3/GND), then `tft st7735` (or `tft ili9341`) — colour bars + "TileGuard" text should appear. If the panel stays white/blank try another ST7735 tab (`black|green|red|144`) or the other driver.
 
 ## Current status
 
-- Firmware compiles and uploads over `/dev/ttyACM0` (ESP32-S3 native USB JTAG/serial).
+- Firmware compiles and uploads over `/dev/ttyACM0` (UART-bridge port after the native port failed; build with `CDCOnBoot=default`).
 - Serial menu verified; `help` and LED commands work.
-- `scan` found no I2C devices — MPU6050 not wired/detected yet (expected at this stage).
-- Motors and bus servo not wired/tested yet.
+- MPU6050 detected at 0x68 and streaming pitch/roll/accel/gyro (dashboard shows live tilt).
+- TFT test driver added (Adafruit GFX/ST7735/ILI9341; `tft st7735|ili9341` or dashboard TFT buttons) — verify against your panel.
+- Bus servo and motors still to be wired/tested.
 
 ## Visual dashboard (optional)
 
