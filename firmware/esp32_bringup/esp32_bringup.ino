@@ -11,6 +11,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7735.h>
 #include <Adafruit_ILI9341.h>
+#include <Adafruit_PWMServoDriver.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
@@ -196,6 +197,12 @@ static const int MOTOR_COUNT = sizeof(MOTORS) / sizeof(MOTORS[0]);
 static bool wheelServoMode = true;
 static int wheelTrimUs[MOTOR_COUNT] = {0, 0, 0, 0};
 
+// PCA9685 16-ch PWM driver (default I2C 0x40): servo channels 0..3 = FL,FR,RL,RR.
+// If the PCA9685 is not found, wheels fall back to direct GPIO LEDC PWM on IN1 pins.
+static Adafruit_PWMServoDriver wheelPwm(0x40);
+static bool pcaReady = false;
+static bool servoPwmDirect = false;
+
 // MPU6050 registers
 static const uint8_t MPU_ADDR = 0x68;
 static const uint8_t REG_WHO_AM_I = 0x75;
@@ -209,11 +216,33 @@ static uint32_t servoPulseDuty(int us) {
   return (uint32_t)us * 65536UL / 20000UL;   // 50 Hz period = 20 ms
 }
 
+static bool pcaInit() {
+  Wire.beginTransmission(0x40);
+  if (Wire.endTransmission() != 0) {
+    pcaReady = false;
+    return false;
+  }
+  wheelPwm.begin();
+  wheelPwm.setPWMFreq(50);
+  pcaReady = true;
+  if (servoPwmDirect) {
+    for (int i = 0; i < MOTOR_COUNT; i++) ledcDetach(MOTORS[i].in1);
+    servoPwmDirect = false;
+  }
+  Log.println("PCA9685 ready at 0x40: servo ch0=FL ch1=FR ch2=RL ch3=RR");
+  return true;
+}
+
 static void servoWriteWheel(int i, int speed) {
   int us = 1500 + wheelTrimUs[i];
   if (speed > 0) us += 50 + (speed * 450) / 255;         // 1550..2000 us
   else if (speed < 0) us -= 50 + ((-speed) * 450) / 255; // 1450..1000 us
-  ledcWrite(MOTORS[i].in1, servoPulseDuty(us));
+  us = constrain(us, 500, 2500);
+  if (pcaReady) {
+    wheelPwm.setPWM(i, 0, (uint16_t)((uint32_t)us * 4096UL / 20000UL));
+  } else {
+    ledcWrite(MOTORS[i].in1, servoPulseDuty(us));
+  }
 }
 
 static void stopAllMotors() {
@@ -254,11 +283,12 @@ static void setWheelMode(bool servos) {
   }
   stopAllMotors();
   wheelServoMode = servos;
+  if (servos && !pcaReady) pcaInit();
   for (int i = 0; i < MOTOR_COUNT; i++) {
     pinMode(MOTORS[i].in1, OUTPUT);
     pinMode(MOTORS[i].in2, OUTPUT);
     if (servos) {
-      ledcAttach(MOTORS[i].in1, 50, 16);
+      if (!pcaReady) { ledcAttach(MOTORS[i].in1, 50, 16); servoPwmDirect = true; }
     } else {
       ledcDetach(MOTORS[i].in1);
       analogWrite(MOTORS[i].in1, 0);
@@ -266,7 +296,8 @@ static void setWheelMode(bool servos) {
     }
   }
   stopAllMotors();
-  Log.println(servos ? "wheel mode: 360-deg servos (50 Hz PWM on IN1 pins)"
+  Log.println(servos ? (pcaReady ? "wheel mode: 360-deg servos on PCA9685 ch0-3 (50 Hz)"
+                                  : "wheel mode: 360-deg servos (direct GPIO 50 Hz PWM)")
                      : "wheel mode: DC H-bridge (analogWrite)");
 }
 
@@ -284,6 +315,7 @@ static void printHelp() {
   Log.println("  m <FL|FR|RL|RR|ALL> <fwd|rev|stop> [0-255]");
   Log.println("  wheels [dc|servo]    wheel output mode (default servo = 360 servos)");
   Log.println("  trim <FL|FR|RL|RR|ALL> <us>  servo neutral trim offset (-100..100)");
+  Log.println("  pca                  re-probe PCA9685 at 0x40 (servo ch0-3)");
   Log.println("  mt                   run automatic motor test (all wheels, ramp)");
   Log.println("  ss                   scan bus-servo IDs 1..20 (Feetech/STS ping)");
   Log.println("  spos <id>            read servo position (STS addr 0x38)");
@@ -612,6 +644,14 @@ static void handleLine(String line) {
     if (wheelServoMode) stopAllMotors();
     return;
   }
+  if (cmd == "pca") {
+    if (pcaInit()) {
+      if (wheelServoMode) stopAllMotors();
+    } else {
+      Log.println("PCA9685 not found at 0x40 (check VCC=3V3, GND, SDA=8, SCL=9, A0-A5 open)");
+    }
+    return;
+  }
   if (cmd == "mt") { motorTestAll(); return; }
   if (cmd == "ss") { servoScan(); return; }
   if (cmd == "spos" || cmd == "sload") {
@@ -669,7 +709,7 @@ void setup() {
     pinMode(MOTORS[i].in1, OUTPUT);
     pinMode(MOTORS[i].in2, OUTPUT);
     if (wheelServoMode) {
-      ledcAttach(MOTORS[i].in1, 50, 16);
+      if (!pcaReady) { ledcAttach(MOTORS[i].in1, 50, 16); servoPwmDirect = true; }
     } else {
       analogWrite(MOTORS[i].in1, 0);
       analogWrite(MOTORS[i].in2, 0);
@@ -678,6 +718,7 @@ void setup() {
   stopAllMotors();   // neutral pulse (1.5 ms) for servos; 0 for H-bridge
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   Wire.setClock(100000);   // 100 kHz is safer with MPU6050 clones
+  pcaInit();               // PCA9685 at 0x40 if present (servo wheel driver)
   Serial1.begin(SERVO_BAUD, SERIAL_8N1, PIN_SERVO_RX, PIN_SERVO_TX);
 
   // TFT pins idle: CS high, backlight on, SPI bus mapped to our pins

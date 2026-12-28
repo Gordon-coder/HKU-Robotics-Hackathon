@@ -88,7 +88,7 @@ The dashboard server auto-detects either port (`/dev/ttyACM*`, `/dev/ttyUSB*`, `
 - MPU6050 detected at 0x68 and streaming pitch/roll/accel/gyro earlier; after the BLE reflash a fresh scan currently reports no I2C devices — reseat the MPU6050 wiring (or check AD0/3V3) if it stays absent.
 - TFT test driver added (Adafruit GFX/ST7735/ILI9341; `tft st7735|ili9341` or dashboard TFT buttons) — verify against your panel.
 - Bluetooth BLE NUS link verified: dashboard connected over BLE (`TILEGUARD_TRANSPORT=ble`), LED command round-tripped.
-- Wheel outputs: servo mode implemented (default, 50 Hz PWM on GPIO5/7/16/18) plus DC H-bridge mode (`wheels dc`); wire servos next, or H-bridge boards if sourced.
+- Wheel outputs: PCA9685 servo mode implemented (default; I2C 0x40, ch0-3 = FL/FR/RL/RR, direct-GPIO fallback) plus DC H-bridge mode (`wheels dc`). PCA9685 not detected yet on the bus (scan shows only 0x68) — wire VCC/GND/SDA8/SCL9 and re-run `pca`.
 - Bus servo still to be wired/tested.
 
 ## Visual dashboard (optional)
@@ -105,8 +105,10 @@ It shows a visual robot deck (tilts with the MPU6050 pitch/roll), artificial hor
 
 The wheel outputs support two modes, switched at runtime:
 
-- **`wheels servo` (default)** — 4× continuous-rotation servos as wheel motors. Signal leads go to the IN1 pins: FL GPIO5, FR GPIO7, RL GPIO16, RR GPIO18. Power the servos from a separate **5–6 V BEC (≥5 A)** with a common GND — never from the ESP32 3V3/5V pins. PWM is 50 Hz, 1500 µs neutral, ~1000/2000 µs full reverse/forward. Use a real 360° servo (e.g. MG996R 360 or a metal-gear continuous servo), not a 180° servo.
+- **`wheels servo` (default)** — 4× continuous-rotation servos as wheel motors, driven by an **Adafruit PCA9685 16-channel PWM breakout** on the shared I2C bus (SDA GPIO8 / SCL GPIO9, address 0x40 with A0–A5 open). Wiring: PCA9685 VCC → 3V3, GND → GND, SDA → GPIO8, SCL → GPIO9; servo power terminal V+ → separate **5–6 V BEC (≥5 A)** with common GND (never from ESP32 3V3/5V). Servo channels: **ch0 FL, ch1 FR, ch2 RL, ch3 RR**. The firmware probes 0x40 at boot (`pca` re-probes); if absent it falls back to direct GPIO LEDC on FL 5 / FR 7 / RL 16 / RR 18. PWM is 50 Hz, 1500 µs neutral, ~1000/2000 µs full reverse/forward. Use a true 360° servo (MG996R 360, metal-gear continuous), not a 180° servo.
 - **`wheels dc`** — original DRV8833/TB6612 H-bridge mode: FL 5/6, FR 7/15, RL 16/17, RR 18/21, VM from a separate fused battery, common GND.
+
+`scan` should list both 0x68 (MPU6050) and 0x40 (PCA9685) once the breakout is wired.
 
 Dashboard Motor buttons and the serial `m <wheel> <fwd|rev|stop> [duty]` commands work identically in both modes; duty maps to servo speed above a small deadband. Servos drift/creep at neutral → calibrate each wheel with `trim <FL|FR|RL|RR|ALL> <µs>` (e.g. `trim FL -8`).
 

@@ -211,7 +211,7 @@
             <text x="312" y="132" text-anchor="middle" fill="#6b83a6" font-size="8.5">N16R8</text>
 
             <rect x="176" y="176" width="174" height="50" rx="9" fill="#0c1830" stroke="#2e4a76"/>
-            <text x="263" y="196" text-anchor="middle" fill="#c7f5e3" font-size="10">DRV8833 / 360° servos</text>
+            <text x="263" y="196" text-anchor="middle" fill="#c7f5e3" font-size="10">DRV8833 / PCA9685 servos</text>
             <text x="263" y="212" text-anchor="middle" fill="#6b83a6" font-size="8.5">GPIO5/6 · 7/15 · 16/17 · 18/21</text>
 
             <rect x="176" y="238" width="82" height="20" rx="6" fill="#0c1830" stroke="#2e4a76"/>
@@ -262,7 +262,7 @@
   <!-- MOTORS -->
   <section class="card">
     <h2>Wheel outputs — DRV8833 or 360° servos <span class="tiny" id="autoBadge"></span></h2>
-    <div class="warn">Lift wheels off the bench before tests. 360° servos (default): signal → IN1 pins, powered from a separate 5–6 V BEC (≥5 A), common GND. DC mode (DRV8833): VM from fused battery, never ESP32 3V3/5V.</div>
+    <div class="warn">Lift wheels off the bench before tests. 360° servos (default): PCA9685 ch0-3 (FL/FR/RL/RR) on the I2C bus, V+ from a separate 5–6 V BEC (≥5 A), common GND. DC mode (DRV8833): VM from fused battery, never ESP32 3V3/5V.</div>
     <div class="slider-row">
       <span style="color:var(--mut);min-width:42px">Duty</span>
       <input type="range" id="duty" min="0" max="255" value="150" step="5">
@@ -322,7 +322,8 @@
     </div>
     <table class="pin-table">
       <tr><td>MPU6050</td><td><code>SDA 8</code> <code>SCL 9</code> <code>3V3</code> <code>GND</code> <code>AD0→GND</code></td></tr>
-      <tr><td>Wheels (servos)</td><td>FL <code>5</code> · FR <code>7</code> · RL <code>16</code> · RR <code>18</code> — 5–6 V BEC + common GND</td></tr>
+      <tr><td>PCA9685 (servos)</td><td><code>SDA 8</code> <code>SCL 9</code> <code>VCC 3V3</code> · V+ <code>5–6 V BEC</code> · ch0 FL · ch1 FR · ch2 RL · ch3 RR · addr <code>0x40</code></td></tr>
+      <tr><td>Wheels direct (fallback)</td><td>FL <code>5</code> · FR <code>7</code> · RL <code>16</code> · RR <code>18</code></td></tr>
       <tr><td>DRV8833 #1 (dc)</td><td>FL <code>5/6</code> · FR <code>7/15</code></td></tr>
       <tr><td>DRV8833 #2 (dc)</td><td>RL <code>16/17</code> · RR <code>18/21</code></td></tr>
       <tr><td>Bus servo</td><td><code>TX 14</code> <code>RX 47</code> → half-duplex adapter</td></tr>
@@ -453,7 +454,7 @@ function render(s) {
   // I2C list
   const list = $('i2cList');
   if (s.i2c && s.i2c.length) {
-    const names = { 104: 'MPU6050' };
+    const names = { 104: 'MPU6050', 64: 'PCA9685' };
     list.innerHTML = '';
     for (const a of s.i2c) {
       const div = document.createElement('span');
