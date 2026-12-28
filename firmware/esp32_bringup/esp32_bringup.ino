@@ -11,6 +11,10 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7735.h>
 #include <Adafruit_ILI9341.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEUtils.h>
+#include <BLE2902.h>
 #include <math.h>
 
 // ---------------- Pin map (keep in sync with docs/ESP32_BRINGUP.md) ----------
@@ -52,6 +56,130 @@ static Adafruit_ST7735 *tft7735 = nullptr;
 static Adafruit_ILI9341 *tft9341 = nullptr;
 static Adafruit_GFX *tft = nullptr;
 
+// ------------------------------- Bluetooth ----------------------------------
+// Nordic UART Service (NUS) BLE bridge: the dashboard server connects as a
+// BLE central and exchanges the same line-based commands as the serial menu.
+static const char *NUS_SVC = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
+static const char *NUS_RX  = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
+static const char *NUS_TX  = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
+
+static bool bleConnected = false;
+static BLECharacteristic *bleTxChar = nullptr;
+static void bleEmitByte(uint8_t c);
+static void handleLine(String line);
+
+class TeePrint : public Print {
+ public:
+  size_t write(uint8_t c) override {
+    Serial.write(c);
+    if (bleConnected) bleEmitByte(c);
+    return 1;
+  }
+  size_t write(const uint8_t *buffer, size_t size) override {
+    Serial.write(buffer, size);
+    if (bleConnected) for (size_t i = 0; i < size; i++) bleEmitByte(buffer[i]);
+    return size;
+  }
+};
+static TeePrint Log;
+
+static char bleOutBuf[200];
+static size_t bleOutLen = 0;
+
+static void bleFlushOut() {
+  if (bleTxChar && bleConnected && bleOutLen > 0) {
+    for (size_t i = 0; i < bleOutLen; i += 20) {
+      size_t n = bleOutLen - i;
+      if (n > 20) n = 20;
+      bleTxChar->setValue((uint8_t *)(bleOutBuf + i), n);
+      bleTxChar->notify();
+      delay(2);
+    }
+  }
+  bleOutLen = 0;
+}
+
+static void bleEmitByte(uint8_t c) {
+  bleOutBuf[bleOutLen++] = (char)c;
+  if (c == '\n' || bleOutLen >= sizeof(bleOutBuf) - 1) bleFlushOut();
+}
+
+static portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
+static char bleRxBuf[128];
+static size_t bleRxLen = 0;
+static char bleCmdQ[4][128];
+static int bleQHead = 0;
+static int bleQCount = 0;
+
+class BleRxCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *c) override {
+    String v = c->getValue();
+    for (size_t i = 0; i < v.length(); i++) {
+      char ch = v[i];
+      if (ch == '\r') continue;
+      portENTER_CRITICAL(&bleMux);
+      if (ch == '\n') {
+        if (bleRxLen > 0 && bleQCount < 4) {
+          int idx = (bleQHead + bleQCount) % 4;
+          memcpy(bleCmdQ[idx], bleRxBuf, bleRxLen);
+          bleCmdQ[idx][bleRxLen] = 0;
+          bleQCount++;
+        }
+        bleRxLen = 0;
+      } else if (bleRxLen < sizeof(bleRxBuf) - 1) {
+        bleRxBuf[bleRxLen++] = ch;
+      }
+      portEXIT_CRITICAL(&bleMux);
+    }
+  }
+};
+
+class BleServerCallbacks : public BLEServerCallbacks {
+  void onConnect(BLEServer *s) override {
+    bleConnected = true;
+    Log.println("BLE connected");
+  }
+  void onDisconnect(BLEServer *s) override {
+    bleConnected = false;
+    Log.println("BLE disconnected; advertising again");
+    BLEDevice::startAdvertising();
+  }
+};
+
+static void bleSetup() {
+  BLEDevice::init("TileGuard");
+  BLEDevice::setMTU(185);
+  BLEServer *server = BLEDevice::createServer();
+  server->setCallbacks(new BleServerCallbacks());
+  BLEService *svc = server->createService(NUS_SVC);
+  bleTxChar = svc->createCharacteristic(NUS_TX, BLECharacteristic::PROPERTY_NOTIFY);
+  bleTxChar->addDescriptor(new BLE2902());
+  BLECharacteristic *rx = svc->createCharacteristic(
+      NUS_RX, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
+  rx->setCallbacks(new BleRxCallbacks());
+  svc->start();
+  BLEAdvertising *adv = BLEDevice::getAdvertising();
+  adv->addServiceUUID(NUS_SVC);
+  adv->setScanResponse(true);
+  adv->setMinPreferred(0x06);
+  BLEDevice::startAdvertising();
+  Log.println("BLE advertising as TileGuard (NUS UART)");
+}
+
+static void blePollCommands() {
+  char cmd[128];
+  bool has = false;
+  portENTER_CRITICAL(&bleMux);
+  if (bleQCount > 0) {
+    memcpy(cmd, bleCmdQ[bleQHead], sizeof(cmd));
+    bleQHead = (bleQHead + 1) % 4;
+    bleQCount--;
+    has = true;
+  }
+  portEXIT_CRITICAL(&bleMux);
+  if (has) handleLine(String(cmd));
+}
+
 struct MotorPins { const char *name; int in1; int in2; };
 static const MotorPins MOTORS[] = {
   {"FL", PIN_FL_IN1, PIN_FL_IN2},
@@ -91,7 +219,7 @@ static void setMotor(const char *name, int speed) {
       return;
     }
   }
-  Serial.print("unknown motor: "); Serial.println(name);
+  Log.print("unknown motor: "); Log.println(name);
 }
 
 static void setAllMotors(int speed) {
@@ -99,41 +227,41 @@ static void setAllMotors(int speed) {
 }
 
 static void printHelp() {
-  Serial.println();
-  Serial.println("=== TileGuard ESP32-S3 bring-up menu ===");
-  Serial.println("  help                 this list");
-  Serial.println("  scan                 I2C scan (expects 0x68 MPU6050)");
-  Serial.println("  imu [n]              read n MPU6050 samples (default 5)");
-  Serial.println("  sample (s)           one IMU sample for dashboard polling");
-  Serial.println("  m <FL|FR|RL|RR|ALL> <fwd|rev|stop> [0-255]");
-  Serial.println("  mt                   run automatic motor test (all wheels, ramp)");
-  Serial.println("  ss                   scan bus-servo IDs 1..20 (Feetech/STS ping)");
-  Serial.println("  spos <id>            read servo position (STS addr 0x38)");
-  Serial.println("  sload <id>           read servo load (STS addr 0x3C)");
-  Serial.println("  led <r> <g> <b>      onboard RGB (0-255 each; 0 0 0 = off)");
-  Serial.println("  ledext <r> <g> <b>   external WS2812 on GPIO2 (needs 5V + shifter)");
-  Serial.println("  tft st7735 [tab]     TFT test pattern: tab=black|green|red|144");
-  Serial.println("  tft ili9341          TFT test pattern (ILI9341 240x320)");
-  Serial.println("  tft off              clear display");
-  Serial.println("  stop                 stop all motors immediately");
-  Serial.println("=======================================");
+  Log.println();
+  Log.println("=== TileGuard ESP32-S3 bring-up menu ===");
+  Log.println("  help                 this list");
+  Log.println("  scan                 I2C scan (expects 0x68 MPU6050)");
+  Log.println("  imu [n]              read n MPU6050 samples (default 5)");
+  Log.println("  sample (s)           one IMU sample for dashboard polling");
+  Log.println("  m <FL|FR|RL|RR|ALL> <fwd|rev|stop> [0-255]");
+  Log.println("  mt                   run automatic motor test (all wheels, ramp)");
+  Log.println("  ss                   scan bus-servo IDs 1..20 (Feetech/STS ping)");
+  Log.println("  spos <id>            read servo position (STS addr 0x38)");
+  Log.println("  sload <id>           read servo load (STS addr 0x3C)");
+  Log.println("  led <r> <g> <b>      onboard RGB (0-255 each; 0 0 0 = off)");
+  Log.println("  ledext <r> <g> <b>   external WS2812 on GPIO2 (needs 5V + shifter)");
+  Log.println("  tft st7735 [tab]     TFT test pattern: tab=black|green|red|144");
+  Log.println("  tft ili9341          TFT test pattern (ILI9341 240x320)");
+  Log.println("  tft off              clear display");
+  Log.println("  stop                 stop all motors immediately");
+  Log.println("=======================================");
 }
 
 // ---------------------------- I2C / MPU6050 --------------------------------
 
 static void i2cScan() {
-  Serial.println("I2C scan (SDA=8, SCL=9)...");
+  Log.println("I2C scan (SDA=8, SCL=9)...");
   int found = 0;
   for (uint8_t addr = 1; addr < 127; addr++) {
     Wire.beginTransmission(addr);
     if (Wire.endTransmission() == 0) {
-      Serial.print("  found 0x"); 
-      if (addr < 16) Serial.print("0");
-      Serial.println(addr, HEX);
+      Log.print("  found 0x"); 
+      if (addr < 16) Log.print("0");
+      Log.println(addr, HEX);
       found++;
     }
   }
-  if (!found) Serial.println("  no devices found (check wiring / 3V3 / pull-ups)");
+  if (!found) Log.println("  no devices found (check wiring / 3V3 / pull-ups)");
 }
 
 static bool mpuInit() {
@@ -174,30 +302,30 @@ static void imuInfo() {
   Wire.beginTransmission(MPU_ADDR);
   Wire.write(REG_WHO_AM_I);
   if (Wire.endTransmission(false) != 0) {
-    Serial.println("MPU6050 not responding at 0x68 (run 'scan')");
+    Log.println("MPU6050 not responding at 0x68 (run 'scan')");
     return;
   }
   Wire.requestFrom((int)MPU_ADDR, 1);
   uint8_t who = Wire.available() ? Wire.read() : 0;
-  Serial.print("MPU6050 WHO_AM_I = 0x"); Serial.println(who, HEX);
-  if (!mpuInit()) { Serial.println("MPU6050 init failed"); return; }
-  Serial.println("MPU6050 init ok");
+  Log.print("MPU6050 WHO_AM_I = 0x"); Log.println(who, HEX);
+  if (!mpuInit()) { Log.println("MPU6050 init failed"); return; }
+  Log.println("MPU6050 init ok");
 }
 
 static void imuSample(int n) {
-  if (!mpuInit()) { Serial.println("MPU6050 init failed"); return; }
+  if (!mpuInit()) { Log.println("MPU6050 init failed"); return; }
   for (int i = 0; i < n; i++) {
     int16_t ax, ay, az, gx, gy, gz;
     mpuReadRaw(ax, ay, az, gx, gy, gz);
     float axg = ax / 16384.0f, ayg = ay / 16384.0f, azg = az / 16384.0f;
     float pitch = atan2f(-axg, sqrtf(ayg * ayg + azg * azg)) * 57.2958f;
     float roll  = atan2f( ayg, azg) * 57.2958f;
-    Serial.print("accel(g) ");
-    Serial.print(axg, 2); Serial.print(" "); Serial.print(ayg, 2); Serial.print(" "); Serial.print(azg, 2);
-    Serial.print("  gyro(dps) ");
-    Serial.print(gx / 131.0f, 1); Serial.print(" "); Serial.print(gy / 131.0f, 1); Serial.print(" "); Serial.print(gz / 131.0f, 1);
-    Serial.print("  pitch "); Serial.print(pitch, 1);
-    Serial.print(" roll "); Serial.println(roll, 1);
+    Log.print("accel(g) ");
+    Log.print(axg, 2); Log.print(" "); Log.print(ayg, 2); Log.print(" "); Log.print(azg, 2);
+    Log.print("  gyro(dps) ");
+    Log.print(gx / 131.0f, 1); Log.print(" "); Log.print(gy / 131.0f, 1); Log.print(" "); Log.print(gz / 131.0f, 1);
+    Log.print("  pitch "); Log.print(pitch, 1);
+    Log.print(" roll "); Log.println(roll, 1);
     delay(100);
   }
 }
@@ -261,43 +389,43 @@ static bool servoReadWord(uint8_t id, uint8_t addr, uint16_t &value) {
 }
 
 static void servoScan() {
-  Serial.println("Scanning bus servo IDs 1..20 (Feetech/STS protocol, 1 Mbit)...");
+  Log.println("Scanning bus servo IDs 1..20 (Feetech/STS protocol, 1 Mbit)...");
   int found = 0;
   for (uint8_t id = 1; id <= 20; id++) {
     if (servoPing(id, 30)) {
-      Serial.print("  servo found: ID "); Serial.println(id);
+      Log.print("  servo found: ID "); Log.println(id);
       found++;
     }
   }
-  if (!found) Serial.println("  no servo replies (check adapter, baud, servo power, common GND)");
+  if (!found) Log.println("  no servo replies (check adapter, baud, servo power, common GND)");
 }
 
 // ------------------------------- Serial CLI ---------------------------------
 
 static void printMotors() {
   for (int i = 0; i < MOTOR_COUNT; i++) {
-    Serial.print(MOTORS[i].name);
-    Serial.print(": IN1="); Serial.print(MOTORS[i].in1);
-    Serial.print(" IN2="); Serial.println(MOTORS[i].in2);
+    Log.print(MOTORS[i].name);
+    Log.print(": IN1="); Log.print(MOTORS[i].in1);
+    Log.print(" IN2="); Log.println(MOTORS[i].in2);
   }
 }
 
 static void motorTestAll() {
-  Serial.println("Motor auto-test: each wheel forward 1.2s, stop, reverse 1.2s, stop, ramp.");
+  Log.println("Motor auto-test: each wheel forward 1.2s, stop, reverse 1.2s, stop, ramp.");
   const char *order[] = {"FL", "FR", "RL", "RR"};
   for (int i = 0; i < 4; i++) {
-    Serial.print("  "); Serial.println(order[i]);
+    Log.print("  "); Log.println(order[i]);
     setMotor(order[i], 150); delay(1200);
     setMotor(order[i], 0); delay(300);
     setMotor(order[i], -150); delay(1200);
     setMotor(order[i], 0); delay(300);
   }
-  Serial.println("Ramp all motors 0 -> 200 -> 0:");
+  Log.println("Ramp all motors 0 -> 200 -> 0:");
   for (int s = 0; s <= 200; s += 20) { setAllMotors(s); delay(100); }
   delay(300);
   for (int s = 200; s >= 0; s -= 20) { setAllMotors(s); delay(100); }
   stopAllMotors();
-  Serial.println("Motor auto-test done.");
+  Log.println("Motor auto-test done.");
 }
 
 // --------------------------------- TFT --------------------------------------
@@ -332,8 +460,8 @@ static bool tftStartST7735(const String &tab) {
   tft7735->setRotation(1);
   tft = tft7735;
   tftDrawTest(tft, tft7735->width(), tft7735->height(), "ST7735");
-  Serial.print("tft: ST7735 init + test pattern drawn (tab=");
-  Serial.print(tabName); Serial.println("; 128x160)");
+  Log.print("tft: ST7735 init + test pattern drawn (tab=");
+  Log.print(tabName); Log.println("; 128x160)");
   return true;
 }
 
@@ -343,7 +471,7 @@ static bool tftStartILI9341() {
   tft9341->setRotation(1);
   tft = tft9341;
   tftDrawTest(tft, tft9341->width(), tft9341->height(), "ILI9341");
-  Serial.println("tft: ILI9341 init + test pattern drawn (240x320)");
+  Log.println("tft: ILI9341 init + test pattern drawn (240x320)");
   return true;
 }
 
@@ -365,7 +493,7 @@ static void handleLine(String line) {
   cmd.toLowerCase();
 
   if (cmd == "help") { printHelp(); return; }
-  if (cmd == "stop") { stopAllMotors(); Serial.println("all stop"); return; }
+  if (cmd == "stop") { stopAllMotors(); Log.println("all stop"); return; }
   if (cmd == "scan") { i2cScan(); return; }
   if (cmd == "imu") {
     if (ntok >= 2) imuSample(atoi(tok[1].c_str()));
@@ -373,66 +501,66 @@ static void handleLine(String line) {
     return;
   }
   if (cmd == "sample" || cmd == "s") {
-    if (!mpuInit()) { Serial.println("MPU6050 init failed"); return; }
+    if (!mpuInit()) { Log.println("MPU6050 init failed"); return; }
     int16_t ax, ay, az, gx, gy, gz;
     mpuReadRaw(ax, ay, az, gx, gy, gz);
     float axg = ax / 16384.0f, ayg = ay / 16384.0f, azg = az / 16384.0f;
     float pitch = atan2f(-axg, sqrtf(ayg * ayg + azg * azg)) * 57.2958f;
     float roll  = atan2f( ayg, azg) * 57.2958f;
-    Serial.print("accel(g) ");
-    Serial.print(axg, 2); Serial.print(" "); Serial.print(ayg, 2); Serial.print(" "); Serial.print(azg, 2);
-    Serial.print("  gyro(dps) ");
-    Serial.print(gx / 131.0f, 1); Serial.print(" "); Serial.print(gy / 131.0f, 1); Serial.print(" "); Serial.print(gz / 131.0f, 1);
-    Serial.print("  pitch "); Serial.print(pitch, 1);
-    Serial.print(" roll "); Serial.println(roll, 1);
+    Log.print("accel(g) ");
+    Log.print(axg, 2); Log.print(" "); Log.print(ayg, 2); Log.print(" "); Log.print(azg, 2);
+    Log.print("  gyro(dps) ");
+    Log.print(gx / 131.0f, 1); Log.print(" "); Log.print(gy / 131.0f, 1); Log.print(" "); Log.print(gz / 131.0f, 1);
+    Log.print("  pitch "); Log.print(pitch, 1);
+    Log.print(" roll "); Log.println(roll, 1);
     return;
   }
   if (cmd == "m" || cmd == "motor") {
-    if (ntok < 3) { Serial.println("usage: m <FL|FR|RL|RR|ALL> <fwd|rev|stop> [0-255]"); return; }
+    if (ntok < 3) { Log.println("usage: m <FL|FR|RL|RR|ALL> <fwd|rev|stop> [0-255]"); return; }
     String who = tok[1]; who.toUpperCase();
     String dir = tok[2]; dir.toLowerCase();
     int duty = (ntok >= 4) ? atoi(tok[3].c_str()) : 150;
     duty = constrain(duty, 0, 255);
     if (dir == "stop") {
       if (who == "ALL") stopAllMotors(); else setMotor(who.c_str(), 0);
-      Serial.println("stopped");
+      Log.println("stopped");
     } else if (dir == "fwd") {
       if (who == "ALL") setAllMotors(duty); else setMotor(who.c_str(), duty);
     } else if (dir == "rev") {
       if (who == "ALL") setAllMotors(-duty); else setMotor(who.c_str(), -duty);
     } else {
-      Serial.println("direction must be fwd|rev|stop");
+      Log.println("direction must be fwd|rev|stop");
     }
     return;
   }
   if (cmd == "mt") { motorTestAll(); return; }
   if (cmd == "ss") { servoScan(); return; }
   if (cmd == "spos" || cmd == "sload") {
-    if (ntok < 2) { Serial.println("usage: spos <id> | sload <id>"); return; }
+    if (ntok < 2) { Log.println("usage: spos <id> | sload <id>"); return; }
     uint8_t id = (uint8_t)atoi(tok[1].c_str());
     uint8_t addr = (cmd == "spos") ? 0x38 : 0x3C;  // Feetech STS: position/load
     uint16_t val = 0;
     if (servoReadWord(id, addr, val)) {
-      Serial.print(cmd == "spos" ? "position raw = " : "load raw = ");
-      Serial.println(val);
+      Log.print(cmd == "spos" ? "position raw = " : "load raw = ");
+      Log.println(val);
     } else {
-      Serial.println("no reply / bad checksum (check ID, model memory map, adapter)");
+      Log.println("no reply / bad checksum (check ID, model memory map, adapter)");
     }
     return;
   }
   if (cmd == "led" || cmd == "ledext") {
-    if (ntok < 4) { Serial.println("usage: led <r> <g> <b>"); return; }
+    if (ntok < 4) { Log.println("usage: led <r> <g> <b>"); return; }
     int r = constrain(atoi(tok[1].c_str()), 0, 255);
     int g = constrain(atoi(tok[2].c_str()), 0, 255);
     int b = constrain(atoi(tok[3].c_str()), 0, 255);
     int pin = (cmd == "led") ? PIN_LED_ONBOARD : PIN_LED_EXT;
     neopixelWrite(pin, r, g, b);
-    Serial.print("wrote RGB to GPIO"); Serial.println(pin);
+    Log.print("wrote RGB to GPIO"); Log.println(pin);
     return;
   }
   if (cmd == "tft") {
     if (ntok < 2) {
-      Serial.println("usage: tft st7735 [black|green|red|144] | tft ili9341 | tft off");
+      Log.println("usage: tft st7735 [black|green|red|144] | tft ili9341 | tft off");
       return;
     }
     String kind = tok[1]; kind.toLowerCase();
@@ -440,18 +568,18 @@ static void handleLine(String line) {
     tab.toLowerCase();
     if (kind == "off") {
       if (tft) tft->fillScreen(0);
-      Serial.println("tft cleared");
+      Log.println("tft cleared");
     } else if (kind == "st7735") {
       tftStartST7735(tab);
     } else if (kind == "ili9341") {
       tftStartILI9341();
     } else {
-      Serial.println("unknown tft driver (st7735 | ili9341 | off)");
+      Log.println("unknown tft driver (st7735 | ili9341 | off)");
     }
     return;
   }
   if (cmd == "pins") { printMotors(); return; }
-  Serial.print("unknown command: "); Serial.println(line);
+  Log.print("unknown command: "); Log.println(line);
 }
 
 void setup() {
@@ -476,9 +604,10 @@ void setup() {
   SPI.begin(PIN_TFT_SCK, PIN_TFT_MISO, PIN_TFT_MOSI, PIN_TFT_CS);
 
   neopixelWrite(PIN_LED_ONBOARD, 0, 0, 20);  // dim blue = booted
-  Serial.println();
-  Serial.println("TileGuard ESP32-S3 N16R8 bring-up booted.");
-  Serial.println("Lift the wheels off the bench before motor tests.");
+  Log.println();
+  Log.println("TileGuard ESP32-S3 N16R8 bring-up booted.");
+  Log.println("Lift the wheels off the bench before motor tests.");
+  bleSetup();
   printHelp();
 }
 
@@ -487,5 +616,6 @@ void loop() {
     String line = Serial.readStringUntil('\n');
     handleLine(line);
   }
-  delay(10);
+  blePollCommands();
+  delay(5);
 }

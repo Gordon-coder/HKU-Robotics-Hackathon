@@ -85,8 +85,9 @@ The dashboard server auto-detects either port (`/dev/ttyACM*`, `/dev/ttyUSB*`, `
 
 - Firmware compiles and uploads over `/dev/ttyACM0` (UART-bridge port after the native port failed; build with `CDCOnBoot=default`).
 - Serial menu verified; `help` and LED commands work.
-- MPU6050 detected at 0x68 and streaming pitch/roll/accel/gyro (dashboard shows live tilt).
+- MPU6050 detected at 0x68 and streaming pitch/roll/accel/gyro earlier; after the BLE reflash a fresh scan currently reports no I2C devices — reseat the MPU6050 wiring (or check AD0/3V3) if it stays absent.
 - TFT test driver added (Adafruit GFX/ST7735/ILI9341; `tft st7735|ili9341` or dashboard TFT buttons) — verify against your panel.
+- Bluetooth BLE NUS link verified: dashboard connected over BLE (`TILEGUARD_TRANSPORT=ble`), LED command round-tripped.
 - Bus servo and motors still to be wired/tested.
 
 ## Visual dashboard (optional)
@@ -98,4 +99,22 @@ python3 dashboard/server.py
 ```
 
 It shows a visual robot deck (tilts with the MPU6050 pitch/roll), artificial horizon, live IMU values, I2C device list, per-wheel motor buttons + auto test, bus-servo scan/position/load, LED colour picker, pin table and serial console. It polls `sample` for IMU and runs a quiet `scan` every ~6 s until the MPU6050 is found. Env overrides: `TILEGUARD_SERIAL`, `TILEGUARD_PORT`.
+
+## Bluetooth (BLE) link
+
+The firmware now exposes a Nordic UART Service (NUS) peripheral named **TileGuard**:
+
+- Service `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`
+- RX (write commands) `6E400002-B5A3-F393-E0A9-E50E24DCCA9E`
+- TX (notify replies) `6E400003-B5A3-F393-E0A9-E50E24DCCA9E`
+
+Commands and replies are the same text lines as the serial menu. The dashboard server bridges to it via Bleak:
+
+```bash
+TILEGUARD_TRANSPORT=ble python3 dashboard/server.py   # Bluetooth only
+python3 dashboard/server.py                            # auto: USB serial if present, else BLE
+```
+
+A host Bluetooth adapter is required (this machine: Intel AX201, bluez). The dashboard stays at http://127.0.0.1:8765; the header Link chip shows **BLE TileGuard** when connected over Bluetooth. `TILEGUARD_TRANSPORT=serial` forces USB.
+
 

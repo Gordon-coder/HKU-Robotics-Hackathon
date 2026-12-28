@@ -7,22 +7,45 @@ ESP32-S3 bring-up firmware over /dev/ttyACM0 (115200 baud, raw).
 Run: python3 dashboard/server.py
 Env: TILEGUARD_SERIAL=/dev/ttyACM0  TILEGUARD_PORT=8765
 """
+import asyncio
 import glob
 import json
 import os
 import re
 import select
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
+# bleak is installed in the user site-packages which this venv disables by default
+try:
+    import bleak
+except ImportError:
+    for _p in (
+        os.path.expanduser("~/.local/lib/python3.14/site-packages"),
+        os.path.expanduser("~/.local/lib/python3.13/site-packages"),
+        os.path.expanduser("~/.local/lib/python3.12/site-packages"),
+    ):
+        if os.path.isdir(_p) and _p not in sys.path:
+            sys.path.append(_p)
+    try:
+        import bleak
+    except ImportError:
+        bleak = None
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "static")
 DEV = os.environ.get("TILEGUARD_SERIAL")  # None = auto-detect any /dev/ttyACM* or /dev/ttyUSB*
 PORT = int(os.environ.get("TILEGUARD_PORT", "8765"))
+# auto: serial if present, otherwise Bluetooth; serial: USB only; ble: Bluetooth only
+TRANSPORT = os.environ.get("TILEGUARD_TRANSPORT", "auto").lower()
+BLE_NAME = os.environ.get("TILEGUARD_BLE_NAME", "TileGuard")
+NUS_RX = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
+NUS_TX = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
 
 
 class Hub:
@@ -30,8 +53,12 @@ class Hub:
         self.lock = threading.RLock()
         self.io_lock = threading.Lock()
         self.fd = None
+        self.serial_dev = None
         self.connected = False
-        self.device = None
+        self.ble_connected = False
+        self.ble_client = None
+        self.ble_loop = None
+        self.ble_error = None
         self.buf = b""
         self.seq = 0
         self.logs = deque(maxlen=500)
@@ -49,6 +76,22 @@ class Hub:
         }
         threading.Thread(target=self._reader, daemon=True).start()
         threading.Thread(target=self._poller, daemon=True).start()
+        if TRANSPORT in ("auto", "ble"):
+            if bleak is None:
+                print("[dashboard] bleak not installed — Bluetooth disabled", flush=True)
+            else:
+                threading.Thread(target=self._ble_thread, daemon=True).start()
+
+    # ---------------- transport state ----------------
+    def _refresh_conn(self):
+        self.connected = (self.fd is not None and TRANSPORT != "ble") or self.ble_connected
+
+    def _device_label(self):
+        if self.fd is not None and TRANSPORT != "ble":
+            return self.serial_dev or "serial"
+        if self.ble_connected:
+            return "BLE " + BLE_NAME
+        return "searching…"
 
     # ---------------- serial link ----------------
     def _candidates(self):
@@ -62,6 +105,8 @@ class Hub:
         return cands
 
     def _open(self):
+        if TRANSPORT == "ble":
+            return False
         for dev in self._candidates():
             try:
                 subprocess.run(
@@ -71,17 +116,17 @@ class Hub:
                 fd = os.open(dev, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
                 with self.lock:
                     self.fd = fd
-                    self.device = dev
-                    self.connected = True
+                    self.serial_dev = dev
                     self.buf = b""
+                    self._refresh_conn()
                 print(f"[dashboard] serial connected: {dev}", flush=True)
                 return True
             except Exception:
                 continue
         with self.lock:
             self.fd = None
-            self.device = None
-            self.connected = False
+            self.serial_dev = None
+            self._refresh_conn()
         return False
 
     def _close(self):
@@ -92,11 +137,76 @@ class Hub:
                 except OSError:
                     pass
             self.fd = None
-            self.connected = False
-            self.device = None
+            self.serial_dev = None
+            self._refresh_conn()
+
+    # ---------------- Bluetooth LE link ----------------
+    def _ble_thread(self):
+        try:
+            asyncio.run(self._ble_main())
+        except Exception as e:
+            print(f"[dashboard] BLE thread stopped: {e}", flush=True)
+
+    async def _ble_main(self):
+        while True:
+            if TRANSPORT != "ble":
+                with self.lock:
+                    serial_up = self.fd is not None
+                if serial_up:
+                    await asyncio.sleep(2.0)
+                    continue
+            try:
+                dev = await bleak.BleakScanner.find_device_by_name(BLE_NAME, timeout=5.0)
+                if dev is None:
+                    await asyncio.sleep(1.0)
+                    continue
+                async with bleak.BleakClient(dev, timeout=10.0) as client:
+                    await client.start_notify(NUS_TX, self._ble_notify)
+                    with self.lock:
+                        self.ble_connected = True
+                        self.ble_client = client
+                        self.ble_loop = asyncio.get_running_loop()
+                        self.ble_error = None
+                        self._refresh_conn()
+                        self._log(f"BLE connected: {BLE_NAME}")
+                    print(f"[dashboard] BLE connected: {BLE_NAME}", flush=True)
+                    while client.is_connected:
+                        await asyncio.sleep(0.4)
+            except Exception as e:
+                self.ble_error = str(e)
+            finally:
+                with self.lock:
+                    was = self.ble_connected
+                    self.ble_connected = False
+                    self.ble_client = None
+                    self.ble_loop = None
+                    self._refresh_conn()
+                    if was:
+                        self._log("BLE disconnected")
+                if was:
+                    print("[dashboard] BLE disconnected", flush=True)
+            await asyncio.sleep(1.0)
+
+    def _ble_notify(self, _sender, data):
+        try:
+            self._feed_bytes(bytes(data))
+        except Exception:
+            pass
+
+    def _feed_bytes(self, data):
+        with self.lock:
+            self.buf += data
+            while b"\n" in self.buf:
+                line, self.buf = self.buf.split(b"\n", 1)
+                text = line.decode("utf-8", "replace").replace("\r", "").strip()
+                if text:
+                    self._handle_line(text)
 
     def _reader(self):
         while True:
+            if TRANSPORT == "ble":
+                time.sleep(1.0)
+                continue
             with self.lock:
                 fd = self.fd
             if fd is None:
@@ -123,13 +233,7 @@ class Hub:
                 self._close()
                 time.sleep(0.4)
                 continue
-            with self.lock:
-                self.buf += data
-                while b"\n" in self.buf:
-                    line, self.buf = self.buf.split(b"\n", 1)
-                    text = line.decode("utf-8", "replace").replace("\r", "").strip()
-                    if text:
-                        self._handle_line(text)
+            self._feed_bytes(data)
 
     def _log(self, text):
         self.seq += 1
@@ -186,18 +290,34 @@ class Hub:
 
     def send(self, cmd, wait=1.0):
         with self.io_lock:
+            ble_client = None
+            ble_loop = None
             with self.lock:
-                fd = self.fd
+                fd = self.fd if TRANSPORT != "ble" else None
                 if fd is None:
-                    return {"ok": False, "error": "serial not connected", "lines": []}
+                    if self.ble_connected and self.ble_client is not None and self.ble_loop is not None:
+                        ble_client = self.ble_client
+                        ble_loop = self.ble_loop
+                    else:
+                        return {"ok": False, "error": "serial/BLE not connected", "lines": []}
                 start = self.seq
-                try:
-                    os.write(fd, (cmd + "\n").encode())
-                except OSError as e:
-                    self._close()
-                    return {"ok": False, "error": str(e), "lines": []}
+                if fd is not None:
+                    try:
+                        os.write(fd, (cmd + "\n").encode())
+                    except OSError as e:
+                        self._close()
+                        return {"ok": False, "error": str(e), "lines": []}
                 self.state["last_cmd"] = cmd
                 self.state["last_cmd_at"] = time.time()
+            if ble_client is not None:
+                try:
+                    fut = asyncio.run_coroutine_threadsafe(
+                        ble_client.write_gatt_char(NUS_RX, (cmd + "\n").encode(), response=True),
+                        ble_loop,
+                    )
+                    fut.result(timeout=1.5)
+                except Exception as e:
+                    return {"ok": False, "error": f"BLE write failed: {e}", "lines": []}
             end = time.time() + wait
             while time.time() < end:
                 time.sleep(0.03)
@@ -226,7 +346,9 @@ class Hub:
         with self.lock:
             st = json.loads(json.dumps(self.state))
             st["connected"] = self.connected
-            st["device"] = self.device or "searching…"
+            st["device"] = self._device_label()
+            st["transport"] = ("ble" if (self.ble_connected and (TRANSPORT == "ble" or self.fd is None))
+                               else ("serial" if self.fd is not None else None))
             st["now"] = time.time()
             st["logs"] = [l for l in self.logs if l["seq"] > since_seq][-200:]
             st["seq"] = self.seq
@@ -365,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"TileGuard dashboard: http://127.0.0.1:{PORT}  (serial auto-detect)", flush=True)
+    print(f"TileGuard dashboard: http://127.0.0.1:{PORT}  (transport={TRANSPORT})", flush=True)
     srv.serve_forever()
 
 
