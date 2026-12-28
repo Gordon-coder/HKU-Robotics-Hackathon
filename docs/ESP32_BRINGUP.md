@@ -42,6 +42,16 @@ arduino-cli upload -p /dev/ttyACM0 --fqbn "$FQBN" --input-dir build
 
 Native-USB (303a:1001) note: after uploading, press RST/EN once (or replug) if the port stays silent; the onboard RGB should light dim blue. Serial output is USB CDC at 115200 baud (CDC On Boot must be enabled).
 
+UART-bridge port (CH343/CP2102, e.g. `1a86:55d3` → `/dev/ttyACM0` or `/dev/ttyUSB0`): flash with `CDCOnBoot=default` so `Serial` maps to UART0:
+
+```bash
+FQBN='esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi'
+arduino-cli compile --fqbn "$FQBN" --output-dir build
+arduino-cli upload -p /dev/ttyACM0 --fqbn "$FQBN" --input-dir build
+```
+
+The dashboard server auto-detects either port (`/dev/ttyACM*`, `/dev/ttyUSB*`, `/dev/serial/by-id/*`).
+
 ## Serial menu
 
 | Command | What it does |

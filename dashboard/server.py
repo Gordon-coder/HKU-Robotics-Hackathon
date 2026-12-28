@@ -7,6 +7,7 @@ ESP32-S3 bring-up firmware over /dev/ttyACM0 (115200 baud, raw).
 Run: python3 dashboard/server.py
 Env: TILEGUARD_SERIAL=/dev/ttyACM0  TILEGUARD_PORT=8765
 """
+import glob
 import json
 import os
 import re
@@ -20,7 +21,7 @@ from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "static")
-DEV = os.environ.get("TILEGUARD_SERIAL", "/dev/ttyACM0")
+DEV = os.environ.get("TILEGUARD_SERIAL")  # None = auto-detect any /dev/ttyACM* or /dev/ttyUSB*
 PORT = int(os.environ.get("TILEGUARD_PORT", "8765"))
 
 
@@ -30,6 +31,7 @@ class Hub:
         self.io_lock = threading.Lock()
         self.fd = None
         self.connected = False
+        self.device = None
         self.buf = b""
         self.seq = 0
         self.logs = deque(maxlen=500)
@@ -49,23 +51,38 @@ class Hub:
         threading.Thread(target=self._poller, daemon=True).start()
 
     # ---------------- serial link ----------------
+    def _candidates(self):
+        if DEV:
+            return [DEV]
+        cands = []
+        for pat in ("/dev/ttyACM*", "/dev/ttyUSB*"):
+            cands.extend(sorted(glob.glob(pat)))
+        for p in sorted(glob.glob("/dev/serial/by-id/*")):
+            cands.append(p)
+        return cands
+
     def _open(self):
-        try:
-            subprocess.run(
-                ["stty", "-F", DEV, "115200", "cs8", "-cstopb", "-parenb", "-echo", "raw"],
-                capture_output=True, timeout=2,
-            )
-            fd = os.open(DEV, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-            with self.lock:
-                self.fd = fd
-                self.connected = True
-                self.buf = b""
-            return True
-        except Exception:
-            with self.lock:
-                self.fd = None
-                self.connected = False
-            return False
+        for dev in self._candidates():
+            try:
+                subprocess.run(
+                    ["stty", "-F", dev, "115200", "cs8", "-cstopb", "-parenb", "-echo", "raw"],
+                    capture_output=True, timeout=2,
+                )
+                fd = os.open(dev, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+                with self.lock:
+                    self.fd = fd
+                    self.device = dev
+                    self.connected = True
+                    self.buf = b""
+                print(f"[dashboard] serial connected: {dev}", flush=True)
+                return True
+            except Exception:
+                continue
+        with self.lock:
+            self.fd = None
+            self.device = None
+            self.connected = False
+        return False
 
     def _close(self):
         with self.lock:
@@ -76,6 +93,7 @@ class Hub:
                     pass
             self.fd = None
             self.connected = False
+            self.device = None
 
     def _reader(self):
         while True:
@@ -208,7 +226,7 @@ class Hub:
         with self.lock:
             st = json.loads(json.dumps(self.state))
             st["connected"] = self.connected
-            st["device"] = DEV
+            st["device"] = self.device or "searching…"
             st["now"] = time.time()
             st["logs"] = [l for l in self.logs if l["seq"] > since_seq][-200:]
             st["seq"] = self.seq
@@ -347,7 +365,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"TileGuard dashboard: http://127.0.0.1:{PORT}  (serial {DEV})", flush=True)
+    print(f"TileGuard dashboard: http://127.0.0.1:{PORT}  (serial auto-detect)", flush=True)
     srv.serve_forever()
 
 
