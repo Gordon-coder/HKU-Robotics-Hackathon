@@ -88,7 +88,7 @@ The dashboard server auto-detects either port (`/dev/ttyACM*`, `/dev/ttyUSB*`, `
 - MPU6050 detected at 0x68 and streaming pitch/roll/accel/gyro earlier; after the BLE reflash a fresh scan currently reports no I2C devices — reseat the MPU6050 wiring (or check AD0/3V3) if it stays absent.
 - TFT test driver added (Adafruit GFX/ST7735/ILI9341; `tft st7735|ili9341` or dashboard TFT buttons) — verify against your panel.
 - Bluetooth BLE NUS link verified: dashboard connected over BLE (`TILEGUARD_TRANSPORT=ble`), LED command round-tripped.
-- Wheel outputs: PCA9685 servo mode implemented (default; I2C 0x40, ch0-3 = FL/FR/RL/RR, direct-GPIO fallback) plus DC H-bridge mode (`wheels dc`). PCA9685 not detected yet on the bus (scan shows only 0x68) — wire VCC/GND/SDA8/SCL9 and re-run `pca`.
+- Wheel outputs: PCA9685 servo mode implemented (default; I2C 0x40, ch0-3 = FL/FR/RL/RR, direct-GPIO fallback) plus DC H-bridge mode (`wheels dc`). PCA9685 detected at 0x40 (scan shows 0x40 + 0x68); `pca` reports ready, ch0-3 = FL/FR/RL/RR, 600-2400 µs range (1500 µs stop).
 - Bus servo still to be wired/tested.
 
 ## Visual dashboard (optional)
