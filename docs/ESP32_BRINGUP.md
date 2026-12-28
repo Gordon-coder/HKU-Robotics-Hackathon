@@ -74,3 +74,14 @@ Native-USB (303a:1001) note: after uploading, press RST/EN once (or replug) if t
 - Serial menu verified; `help` and LED commands work.
 - `scan` found no I2C devices — MPU6050 not wired/detected yet (expected at this stage).
 - Motors and bus servo not wired/tested yet.
+
+## Visual dashboard (optional)
+
+`dashboard/server.py` serves a live web UI at http://127.0.0.1:8765 while the ESP32-S3 is on `/dev/ttyACM0`:
+
+```bash
+python3 dashboard/server.py
+```
+
+It shows a visual robot deck (tilts with the MPU6050 pitch/roll), artificial horizon, live IMU values, I2C device list, per-wheel motor buttons + auto test, bus-servo scan/position/load, LED colour picker, pin table and serial console. It polls `sample` for IMU and runs a quiet `scan` every ~6 s until the MPU6050 is found. Env overrides: `TILEGUARD_SERIAL`, `TILEGUARD_PORT`.
+

@@ -116,6 +116,9 @@ docs/
   ESP32_BRINGUP.md               ESP32-S3 N16R8 bench wiring + serial test menu
 firmware/
   esp32_bringup/esp32_bringup.ino  motors/IMU/bus-servo/LED bring-up sketch
+dashboard/
+  server.py                      live bring-up dashboard backend (serial → web)
+  static/index.html              visual dashboard UI (http://127.0.0.1:8765)
 CAD/robot.sc                     SolidCraft model (baseplate + electronics mount)
 ```
 

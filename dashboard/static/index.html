@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TileGuard — ESP32-S3 Bring-Up Dashboard</title>
+<style>
+  :root{
+    --bg:#070d19; --bg2:#0b1426; --card:#0f1a2f; --card2:#0b1528; --line:#1e2e4a;
+    --txt:#e6eefc; --mut:#8aa0c0; --dim:#5a7194;
+    --cyan:#22d3ee; --green:#34d399; --amber:#fbbf24; --red:#fb7185; --violet:#a78bfa;
+    --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:radial-gradient(1200px 700px at 20% -10%, #14233f 0%, var(--bg) 55%) fixed;color:var(--txt);font-family:var(--sans);}
+  body{min-height:100vh;padding:18px 20px 40px}
+  header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+  .brand{display:flex;align-items:center;gap:12px}
+  .dot{width:12px;height:12px;border-radius:50%;background:var(--cyan);box-shadow:0 0 12px var(--cyan);}
+  h1{font-size:20px;margin:0;letter-spacing:.2px}
+  .sub{color:var(--mut);font-size:12px;margin-top:2px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:rgba(15,26,47,.8);padding:6px 11px;border-radius:999px;font-size:12px;color:var(--mut)}
+  .chip b{color:var(--txt);font-weight:600}
+  .pulse{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+  .pulse.ok{background:var(--green);box-shadow:0 0 8px var(--green)}
+  .pulse.warn{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+  .pulse.bad{background:var(--red);box-shadow:0 0 8px var(--red)}
+  main{display:grid;grid-template-columns: 1.25fr 1.05fr .95fr;gap:14px;align-items:start;max-width:1500px;margin:0 auto}
+  .card{background:linear-gradient(180deg, rgba(17,30,54,.92), rgba(11,21,40,.92));border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.25);min-width:0}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--mut);margin:0 0 12px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+  .span2{grid-column:span 2}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .muted{color:var(--mut);font-size:12px}
+  .tiny{font-size:11px;color:var(--dim)}
+  button{font-family:inherit;font-size:12.5px;color:var(--txt);background:#15233d;border:1px solid #2a3f63;border-radius:8px;padding:7px 11px;cursor:pointer;transition:.15s}
+  button:hover{background:#1c2e50;border-color:#3a5585}
+  button:active{transform:translateY(1px)}
+  button.primary{background:rgba(34,211,238,.14);border-color:rgba(34,211,238,.5);color:#bff4fc}
+  button.green{background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.45);color:#c7f5e3}
+  button.amber{background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.45);color:#fde8b0}
+  button.red{background:rgba(251,113,133,.12);border-color:rgba(251,113,133,.45);color:#ffd0d8}
+  button.ghost{background:transparent}
+  button.active{outline:2px solid rgba(34,211,238,.75);box-shadow:0 0 12px rgba(34,211,238,.25)}
+  input[type=number], input[type=text]{background:#0b1528;border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:7px 9px;font-family:var(--mono);font-size:13px;width:85px}
+  input[type=range]{width:100%;accent-color:var(--cyan)}
+  input[type=color]{width:44px;height:32px;padding:0;border:1px solid var(--line);border-radius:8px;background:none}
+
+  /* robot stage */
+  .stage{position:relative;border:1px solid var(--line);border-radius:12px;background:
+      radial-gradient(500px 220px at 50% 10%, rgba(34,211,238,.08), transparent 70%),
+      repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, transparent 1px 40px),
+      repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 40px),
+      #081120;
+    padding:10px;perspective:1000px;overflow:hidden}
+  .robot3d{transform-style:preserve-3d;transition:transform .25s ease-out;will-change:transform}
+  .robot3d.dim{opacity:.55;filter:saturate(.6)}
+  svg.robot{display:block;width:100%;height:auto;max-height:330px}
+  .wheel{transform-box:fill-box;transform-origin:center}
+  .wheel.spin-fwd{animation:roll .7s linear infinite}
+  .wheel.spin-rev{animation:roll .7s linear infinite reverse}
+  @keyframes roll{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+  .imu-overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(7,13,25,.55);border-radius:12px;text-align:center;padding:20px}
+  .imu-overlay.show{display:flex}
+  .imu-overlay .box{max-width:430px;background:rgba(20,11,20,.78);border:1px solid rgba(251,113,133,.45);border-radius:12px;padding:14px 18px}
+  .imu-overlay b{color:#ffd0d8}
+  .imu-overlay code{font-family:var(--mono);font-size:12px;color:#fde8b0;background:rgba(0,0,0,.25);padding:1px 5px;border-radius:4px}
+
+  .horizon{width:92px;height:92px;border-radius:50%;border:1px solid #2a3f63;position:relative;overflow:hidden;background:#091428;flex:0 0 auto}
+  .horizon .sky{position:absolute;left:-30%;right:-30%;top:-80%;height:130%;background:linear-gradient(180deg,#12335e,#1c4f86)}
+  .horizon .gnd{position:absolute;left:-30%;right:-30%;bottom:-80%;height:130%;background:linear-gradient(180deg,#3a2a12,#2a1e0c)}
+  .horizon .hline{position:absolute;left:-30%;right:-30%;top:50%;height:2px;background:#9ad9ff;box-shadow:0 0 8px rgba(154,217,255,.6)}
+  .horizon-wrap{display:flex;gap:16px;align-items:center;margin-top:12px;flex-wrap:wrap}
+
+  .readout{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+  .kv{background:#0b1528;border:1px solid var(--line);border-radius:9px;padding:8px 10px;min-width:0}
+  .kv .k{font-size:10px;letter-spacing:.8px;text-transform:uppercase;color:var(--dim)}
+  .kv .v{font-family:var(--mono);font-size:13.5px;margin-top:3px;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* motors */
+  .warn{border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.08);color:#fde8b0;border-radius:9px;padding:8px 10px;font-size:12px;margin-bottom:10px}
+  .wheel-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .wheel-box{border:1px solid var(--line);background:#0b1528;border-radius:10px;padding:10px}
+  .wheel-box .wh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  .wheel-box .wname{font-weight:700;font-size:15px;letter-spacing:.5px}
+  .wheel-box .wdir{font-family:var(--mono);font-size:11px;color:var(--mut)}
+  .wheel-box .btns{display:flex;gap:6px}
+  .wheel-box .btns button{flex:1;padding:6px 4px;font-size:11.5px}
+  .slider-row{display:flex;align-items:center;gap:10px;margin:8px 0 12px}
+  .slider-row span{font-family:var(--mono);font-size:12px;color:var(--cyan);min-width:34px;text-align:right}
+
+  /* devices / servo / led */
+  .addr-list{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
+  .addr{border:1px solid rgba(52,211,153,.4);background:rgba(52,211,153,.1);border-radius:8px;padding:6px 9px;font-family:var(--mono);font-size:12px;color:#c7f5e3}
+  .addr.unknown{border-color:rgba(167,139,250,.45);background:rgba(167,139,250,.1);color:#ddd0ff}
+  .seg{display:flex;gap:6px;flex-wrap:wrap}
+  .pin-table{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:8px}
+  .pin-table td{padding:5px 4px;border-bottom:1px solid rgba(30,46,74,.65);vertical-align:top}
+  .pin-table td:first-child{color:var(--mut)}
+  .pin-table code{font-family:var(--mono);color:#bfe9ff;background:rgba(34,211,238,.08);padding:1px 5px;border-radius:4px;font-size:11px}
+  .led-preview{height:36px;border-radius:9px;border:1px solid var(--line);background:#000;transition:.2s;box-shadow:0 0 24px rgba(0,0,0,.4)}
+  .servo-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(34,211,238,.4);background:rgba(34,211,238,.08);border-radius:8px;padding:5px 8px;font-family:var(--mono);font-size:12px;margin-right:6px}
+
+  /* console */
+  .console{background:#060c17;border:1px solid var(--line);border-radius:10px;font-family:var(--mono);font-size:11.7px;line-height:1.55;padding:10px 12px;height:210px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+  .console .t{color:var(--dim);margin-right:8px}
+  .console .l-info{color:#b9cbe6}
+  .console .l-ok{color:#8ff0cb}
+  .console .l-warn{color:#fde8b0}
+  .console .l-err{color:#ffb3bf}
+  .console .l-dim{color:#6b83a6}
+  .console .l-cmd{color:#9be7ff}
+  .toast{position:fixed;right:18px;bottom:18px;background:#13233f;border:1px solid #2f4a76;color:#dcecff;padding:9px 13px;border-radius:9px;font-size:12px;opacity:0;transition:.2s;pointer-events:none;max-width:340px}
+  .toast.show{opacity:1}
+  @media (max-width:1120px){ main{grid-template-columns:1fr 1fr} .span2{grid-column:span 2} }
+  @media (max-width:760px){ main{grid-template-columns:1fr} .span2{grid-column:span 1} }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="dot"></div>
+    <div>
+      <h1>TileGuard · ESP32-S3 N16R8 bring-up</h1>
+      <div class="sub">Motors · MPU6050 · bus servo · LEDs — live over USB serial</div>
+    </div>
+  </div>
+  <div class="chips">
+    <div class="chip"><span class="pulse" id="dotSerial"></span>Serial <b id="txtSerial">connecting…</b></div>
+    <div class="chip"><span class="pulse" id="dotImu"></span>MPU6050 <b id="txtImu">—</b></div>
+    <div class="chip"><span class="pulse" id="dotServo"></span>Bus servo <b id="txtServo">—</b></div>
+    <div class="chip">Port <b id="txtDev">/dev/ttyACM0</b></div>
+  </div>
+</header>
+
+<main>
+  <!-- ROBOT VISUAL -->
+  <section class="card span2">
+    <h2>Prototype visual <span class="tiny" id="imuUpdated"></span></h2>
+    <div class="stage">
+      <div class="robot3d" id="robot3d">
+        <svg class="robot" viewBox="0 0 520 340" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="deckGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#16294a"/><stop offset="1" stop-color="#0d1a31"/>
+            </linearGradient>
+            <linearGradient id="wheelGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#0a1222"/><stop offset=".5" stop-color="#23324d"/><stop offset="1" stop-color="#0a1222"/>
+            </linearGradient>
+            <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+
+          <!-- ground shadow -->
+          <ellipse cx="260" cy="178" rx="190" ry="128" fill="rgba(0,0,0,.35)"/>
+
+          <!-- wheels -->
+          <g id="wheelFL" class="wheel">
+            <rect x="92" y="40" width="76" height="34" rx="13" fill="url(#wheelGrad)" stroke="#3b5a8c" stroke-width="1.4"/>
+            <g stroke="#5f86bf" stroke-width="1.2" opacity=".8">
+              <line x1="108" y1="44" x2="98" y2="70"/><line x1="126" y1="44" x2="116" y2="70"/>
+              <line x1="144" y1="44" x2="134" y2="70"/>
+            </g>
+            <circle cx="130" cy="57" r="7" fill="#0b1528" stroke="#7fa9df" stroke-width="1.3"/>
+          </g>
+          <g id="wheelFR" class="wheel">
+            <rect x="352" y="40" width="76" height="34" rx="13" fill="url(#wheelGrad)" stroke="#3b5a8c" stroke-width="1.4"/>
+            <g stroke="#5f86bf" stroke-width="1.2" opacity=".8">
+              <line x1="368" y1="44" x2="358" y2="70"/><line x1="386" y1="44" x2="376" y2="70"/>
+              <line x1="404" y1="44" x2="394" y2="70"/>
+            </g>
+            <circle cx="390" cy="57" r="7" fill="#0b1528" stroke="#7fa9df" stroke-width="1.3"/>
+          </g>
+          <g id="wheelRL" class="wheel">
+            <rect x="92" y="266" width="76" height="34" rx="13" fill="url(#wheelGrad)" stroke="#3b5a8c" stroke-width="1.4"/>
+            <g stroke="#5f86bf" stroke-width="1.2" opacity=".8">
+              <line x1="108" y1="270" x2="98" y2="296"/><line x1="126" y1="270" x2="116" y2="296"/>
+              <line x1="144" y1="270" x2="134" y2="296"/>
+            </g>
+            <circle cx="130" cy="283" r="7" fill="#0b1528" stroke="#7fa9df" stroke-width="1.3"/>
+          </g>
+          <g id="wheelRR" class="wheel">
+            <rect x="352" y="266" width="76" height="34" rx="13" fill="url(#wheelGrad)" stroke="#3b5a8c" stroke-width="1.4"/>
+            <g stroke="#5f86bf" stroke-width="1.2" opacity=".8">
+              <line x1="368" y1="270" x2="358" y2="296"/><line x1="386" y1="270" x2="376" y2="296"/>
+              <line x1="404" y1="270" x2="394" y2="296"/>
+            </g>
+            <circle cx="390" cy="283" r="7" fill="#0b1528" stroke="#7fa9df" stroke-width="1.3"/>
+          </g>
+
+          <!-- deck -->
+          <rect x="138" y="58" width="244" height="224" rx="20" fill="url(#deckGrad)" stroke="#3d5d90" stroke-width="2"/>
+          <rect x="152" y="72" width="216" height="196" rx="14" fill="none" stroke="#22385c" stroke-width="1" stroke-dasharray="4 4"/>
+
+          <!-- labels -->
+          <g font-family="ui-monospace, monospace" font-size="12" fill="#8aa0c0" text-anchor="middle">
+            <text x="130" y="34">FL</text><text x="390" y="34">FR</text>
+            <text x="130" y="316">RL</text><text x="390" y="316">RR</text>
+          </g>
+
+          <!-- internal components -->
+          <g font-family="ui-monospace, monospace" font-size="10" fill="#a9c2e2">
+            <rect x="176" y="92" width="82" height="58" rx="9" fill="#0c1830" stroke="#2e4a76"/>
+            <text x="217" y="116" text-anchor="middle" fill="#7fd6ff" font-size="10">MPU6050</text>
+            <text x="217" y="132" text-anchor="middle" fill="#6b83a6" font-size="8.5" id="svgImuText">SDA8 · SCL9</text>
+
+            <rect x="274" y="92" width="76" height="58" rx="9" fill="#0c1830" stroke="#2e4a76"/>
+            <text x="312" y="116" text-anchor="middle" fill="#fde8b0" font-size="10">ESP32-S3</text>
+            <text x="312" y="132" text-anchor="middle" fill="#6b83a6" font-size="8.5">N16R8</text>
+
+            <rect x="176" y="176" width="174" height="50" rx="9" fill="#0c1830" stroke="#2e4a76"/>
+            <text x="263" y="196" text-anchor="middle" fill="#c7f5e3" font-size="10">2× DRV8833</text>
+            <text x="263" y="212" text-anchor="middle" fill="#6b83a6" font-size="8.5">GPIO5/6 · 7/15 · 16/17 · 18/21</text>
+
+            <rect x="176" y="238" width="82" height="20" rx="6" fill="#0c1830" stroke="#2e4a76"/>
+            <text x="217" y="252" text-anchor="middle" fill="#ddd0ff" font-size="9">bus servo UART</text>
+            <rect x="268" y="238" width="82" height="20" rx="6" fill="#0c1830" stroke="#2e4a76"/>
+            <text x="309" y="252" text-anchor="middle" fill="#fde8b0" font-size="9">TFT / LED</text>
+          </g>
+
+          <!-- LED glow ring -->
+          <circle id="svgLed" cx="470" cy="170" r="18" fill="#0b1528" stroke="#2e4a76" stroke-width="1.5"/>
+          <circle id="svgLedGlow" cx="470" cy="170" r="12" fill="rgba(0,0,0,0)" filter="url(#glow)"/>
+          <text x="470" y="206" text-anchor="middle" font-family="ui-monospace, monospace" font-size="9" fill="#6b83a6">LED</text>
+        </svg>
+      </div>
+      <div class="imu-overlay" id="imuOverlay">
+        <div class="box">
+          <b>MPU6050 not detected on I2C (0x68)</b>
+          <div style="margin-top:8px;font-size:12.5px;line-height:1.7;color:#e6eefc">
+            Wire: <code>VCC→3V3</code> <code>GND→GND</code> <code>SDA→GPIO8</code> <code>SCL→GPIO9</code> <code>AD0→GND</code><br>
+            Then press <b>Scan I2C</b>. No device on the bus → check 3V3, GND, SDA/SCL swap, AD0 tied low.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="horizon-wrap">
+      <div class="horizon" title="Attitude (pitch/roll)">
+        <div class="sky" id="horSky"></div>
+        <div class="gnd" id="horGnd"></div>
+        <div class="hline" id="horLine"></div>
+      </div>
+      <div style="flex:1;min-width:220px">
+        <div class="readout" style="margin-top:0;grid-template-columns:repeat(4,1fr)">
+          <div class="kv"><div class="k">Pitch</div><div class="v" id="vPitch">—</div></div>
+          <div class="kv"><div class="k">Roll</div><div class="v" id="vRoll">—</div></div>
+          <div class="kv"><div class="k">Ax</div><div class="v" id="vAx">—</div></div>
+          <div class="kv"><div class="k">Ay</div><div class="v" id="vAy">—</div></div>
+          <div class="kv"><div class="k">Az</div><div class="v" id="vAz">—</div></div>
+          <div class="kv"><div class="k">Gx</div><div class="v" id="vGx">—</div></div>
+          <div class="kv"><div class="k">Gy</div><div class="v" id="vGy">—</div></div>
+          <div class="kv"><div class="k">Gz</div><div class="v" id="vGz">—</div></div>
+        </div>
+        <div class="tiny" style="margin-top:8px">Tilt the board by hand — the deck and horizon should follow. Values in g / deg-s.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MOTORS -->
+  <section class="card">
+    <h2>Motors — 2× DRV8833 <span class="tiny" id="autoBadge"></span></h2>
+    <div class="warn">Lift wheels off the bench before motor tests. Motor VM must be a separate fused battery; common GND only.</div>
+    <div class="slider-row">
+      <span style="color:var(--mut);min-width:42px">Duty</span>
+      <input type="range" id="duty" min="0" max="255" value="150" step="5">
+      <span id="dutyVal">150</span>
+    </div>
+    <div class="wheel-grid">
+      <div class="wheel-box" data-wheel="FL">
+        <div class="wh"><span class="wname">FL</span><span class="wdir" id="wd-FL">stop</span></div>
+        <div class="btns">
+          <button class="green" data-motor="fwd">Fwd</button>
+          <button class="amber" data-motor="stop">Stop</button>
+          <button class="red" data-motor="rev">Rev</button>
+        </div>
+      </div>
+      <div class="wheel-box" data-wheel="FR">
+        <div class="wh"><span class="wname">FR</span><span class="wdir" id="wd-FR">stop</span></div>
+        <div class="btns">
+          <button class="green" data-motor="fwd">Fwd</button>
+          <button class="amber" data-motor="stop">Stop</button>
+          <button class="red" data-motor="rev">Rev</button>
+        </div>
+      </div>
+      <div class="wheel-box" data-wheel="RL">
+        <div class="wh"><span class="wname">RL</span><span class="wdir" id="wd-RL">stop</span></div>
+        <div class="btns">
+          <button class="green" data-motor="fwd">Fwd</button>
+          <button class="amber" data-motor="stop">Stop</button>
+          <button class="red" data-motor="rev">Rev</button>
+        </div>
+      </div>
+      <div class="wheel-box" data-wheel="RR">
+        <div class="wh"><span class="wname">RR</span><span class="wdir" id="wd-RR">stop</span></div>
+        <div class="btns">
+          <button class="green" data-motor="fwd">Fwd</button>
+          <button class="amber" data-motor="stop">Stop</button>
+          <button class="red" data-motor="rev">Rev</button>
+        </div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="green" id="allFwd">All Fwd</button>
+      <button class="amber" id="allStop">All Stop</button>
+      <button class="red" id="allRev">All Rev</button>
+      <button class="primary" id="autoTest">Auto test (mt)</button>
+    </div>
+    <div class="tiny" style="margin-top:8px">Pin map: FL GPIO5/6 · FR GPIO7/15 · RL GPIO16/17 · RR GPIO18/21</div>
+  </section>
+
+  <!-- WHEELS / IO -->
+  <section class="card">
+    <h2>I2C bus &amp; wiring <button class="primary" id="scanBtn">Scan I2C</button></h2>
+    <div class="muted">I2C scan on SDA GPIO8 / SCL GPIO9</div>
+    <div class="addr-list" id="i2cList"><span class="tiny">no scan yet</span></div>
+    <div class="row" style="margin-bottom:10px">
+      <button class="primary" id="imuBtn">Read IMU ×5</button>
+      <button id="sampleBtn">One sample</button>
+    </div>
+    <table class="pin-table">
+      <tr><td>MPU6050</td><td><code>SDA 8</code> <code>SCL 9</code> <code>3V3</code> <code>GND</code> <code>AD0→GND</code></td></tr>
+      <tr><td>DRV8833 #1</td><td>FL <code>5/6</code> · FR <code>7/15</code></td></tr>
+      <tr><td>DRV8833 #2</td><td>RL <code>16/17</code> · RR <code>18/21</code></td></tr>
+      <tr><td>Bus servo</td><td><code>TX 14</code> <code>RX 47</code> → half-duplex adapter</td></tr>
+      <tr><td>LED onboard</td><td><code>GPIO48</code> · external <code>GPIO2</code> via shifter</td></tr>
+      <tr><td>TFT</td><td><code>SCK12 MOSI11 MISO13 CS10 DC38 RST39 BL40</code></td></tr>
+    </table>
+  </section>
+
+  <!-- SERVO -->
+  <section class="card">
+    <h2>Serial bus servo — UART1</h2>
+    <div class="muted" style="margin-bottom:8px">Feetech/STS half-duplex, 1 Mbit, TX GPIO14 / RX GPIO47</div>
+    <div class="row" style="margin-bottom:10px">
+      <button class="primary" id="servoScan">Scan IDs</button>
+      <span class="muted">ID</span><input type="number" id="servoId" value="1" min="1" max="253">
+      <button id="servoPos">Read position</button>
+      <button id="servoLoad">Read load</button>
+    </div>
+    <div id="servoIds" style="min-height:26px"><span class="tiny">no IDs yet</span></div>
+    <div class="kv" style="margin-top:10px"><div class="k">Last reading</div><div class="v" id="servoLast">—</div></div>
+    <div class="tiny" style="margin-top:8px">Position addr 0x38, load addr 0x3C (STS memory map). Servo power = 5–6 V BEC, common GND.</div>
+  </section>
+
+  <!-- LED -->
+  <section class="card">
+    <h2>Addressable LED</h2>
+    <div class="led-preview" id="ledPreview"></div>
+    <div class="row" style="margin-top:10px">
+      <input type="color" id="ledColor" value="#2244ff">
+      <input type="number" id="ledR" min="0" max="255" value="34" style="width:64px">
+      <input type="number" id="ledG" min="0" max="255" value="68" style="width:64px">
+      <input type="number" id="ledB" min="0" max="255" value="255" style="width:64px">
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="ledOnboard">Apply onboard (GPIO48)</button>
+      <button id="ledExt">Apply external (GPIO2)</button>
+      <button class="ghost" id="ledOff">Off</button>
+    </div>
+    <div class="tiny" style="margin-top:8px">External WS2812 needs 5 V supply + level shifter (3.3→5 V) + 330 Ω data resistor.</div>
+  </section>
+
+  <!-- CONSOLE -->
+  <section class="card span2">
+    <h2>Serial console <button class="ghost" id="clearLog">Clear view</button></h2>
+    <div class="console" id="console"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let lastSeq = 0;
+let currentState = null;
+let toastTimer = null;
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+async function api(path, body) {
+  const opts = { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify(body || {}) };
+  const res = await fetch(path, opts);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+function logClass(text) {
+  const l = text.toLowerCase();
+  if (l.includes('fail') || l.includes('error') || l.includes('no devices') || l.includes('not responding') || l.includes('unknown command')) return 'l-err';
+  if (l.includes('found') || l.includes('init ok') || l.includes('done') || l.includes('wrote rgb')) return 'l-ok';
+  if (l.includes('no servo') || l.includes('usage') || l.includes('bad')) return 'l-warn';
+  if (l.startsWith('===') || l.startsWith('  ') || l.includes('scanning') || l.startsWith('usage')) return 'l-dim';
+  if (l.includes('accel(g)') || l.includes('gyro(dps)')) return 'l-info';
+  return 'l-info';
+}
+
+function appendLogs(logs) {
+  if (!logs || !logs.length) return;
+  const c = $('console');
+  let added = 0;
+  for (const entry of logs) {
+    if (entry.seq <= lastSeq) continue;
+    lastSeq = entry.seq;
+    const div = document.createElement('div');
+    const ts = document.createElement('span');
+    ts.className = 't';
+    ts.textContent = entry.t;
+    const tx = document.createElement('span');
+    tx.className = logClass(entry.text);
+    tx.textContent = entry.text;
+    div.appendChild(ts); div.appendChild(tx);
+    c.appendChild(div);
+    added++;
+  }
+  if (added) {
+    while (c.childNodes.length > 500) c.removeChild(c.firstChild);
+    if (c.scrollHeight - c.scrollTop - c.clientHeight < 90) c.scrollTop = c.scrollHeight;
+  }
+}
+
+function render(s) {
+  currentState = s;
+  // header chips
+  $('txtDev').textContent = s.device || '/dev/ttyACM0';
+  $('txtSerial').textContent = s.connected ? 'connected' : 'no port';
+  $('dotSerial').className = 'pulse ' + (s.connected ? 'ok' : 'bad');
+  const imuPresent = !!(s.imu && s.imu.present);
+  $('txtImu').textContent = imuPresent ? ('0x' + (s.imu.who !== null && s.imu.who !== undefined ? s.imu.who.toString(16) : '68')) : 'not detected';
+  $('dotImu').className = 'pulse ' + (imuPresent ? 'ok' : 'bad');
+  const servoIds = (s.servo && s.servo.ids) || [];
+  $('txtServo').textContent = servoIds.length ? ('ID ' + servoIds.join(', ')) : 'none';
+  $('dotServo').className = 'pulse ' + (servoIds.length ? 'ok' : 'warn');
+
+  // I2C list
+  const list = $('i2cList');
+  if (s.i2c && s.i2c.length) {
+    const names = { 104: 'MPU6050' };
+    list.innerHTML = '';
+    for (const a of s.i2c) {
+      const div = document.createElement('span');
+      div.className = 'addr';
+      const hex = '0x' + a.toString(16).toUpperCase().padStart(2, '0');
+      div.textContent = hex + (names[a] ? ' · ' + names[a] : '');
+      list.appendChild(div);
+    }
+  } else {
+    list.innerHTML = '<span class="tiny">no devices found — wire SDA8/SCL9/3V3/GND/AD0→GND, then Scan I2C</span>';
+  }
+
+  // IMU
+  const overlay = $('imuOverlay');
+  const r3 = $('robot3d');
+  overlay.classList.toggle('show', !imuPresent);
+  r3.classList.toggle('dim', !imuPresent);
+  if (imuPresent && s.imu.pitch !== null) {
+    const pitch = s.imu.pitch || 0, roll = s.imu.roll || 0;
+    r3.style.transform = `perspective(1000px) rotateX(${clamp(pitch, -40, 40)}deg) rotateY(${clamp(roll, -40, 40)}deg)`;
+    $('vPitch').textContent = pitch.toFixed(1) + '°';
+    $('vRoll').textContent = roll.toFixed(1) + '°';
+    $('vAx').textContent = s.imu.ax.toFixed(2) + ' g';
+    $('vAy').textContent = s.imu.ay.toFixed(2) + ' g';
+    $('vAz').textContent = s.imu.az.toFixed(2) + ' g';
+    $('vGx').textContent = s.imu.gx.toFixed(1);
+    $('vGy').textContent = s.imu.gy.toFixed(1);
+    $('vGz').textContent = s.imu.gz.toFixed(1);
+    // artificial horizon
+    const hy = clamp(pitch * 2.2, -42, 42);
+    const hr = clamp(-roll, -60, 60);
+    $('horLine').style.transform = `rotate(${hr}deg)`;
+    $('horLine').style.top = (50 + hy) + '%';
+    $('horSky').style.transform = `translateY(${-hy * 0.9}px)`;
+    $('horGnd').style.transform = `translateY(${-hy * 0.9}px)`;
+    $('imuUpdated').textContent = 'updated ' + new Date((s.imu.updated || s.now) * 1000).toLocaleTimeString();
+    $('svgImuText').textContent = 'online · 0x68';
+  } else {
+    r3.style.transform = '';
+    $('vPitch').textContent = '—'; $('vRoll').textContent = '—';
+    $('vAx').textContent = '—'; $('vAy').textContent = '—'; $('vAz').textContent = '—';
+    $('vGx').textContent = '—'; $('vGy').textContent = '—'; $('vGz').textContent = '—';
+    $('horLine').style.top = '50%';
+    $('imuUpdated').textContent = '';
+    $('svgImuText').textContent = 'SDA8 · SCL9';
+  }
+
+  // motors
+  const wheels = { FL: 'wheelFL', FR: 'wheelFR', RL: 'wheelRL', RR: 'wheelRR' };
+  const duty = (s.auto) ? 150 : null;
+  for (const w of Object.keys(wheels)) {
+    const m = (s.motors && s.motors[w]) || { dir: 'stop', duty: 0 };
+    const dir = s.auto ? 'fwd' : m.dir;
+    const dutyNow = s.auto ? 150 : m.duty;
+    $('wd-' + w).textContent = dir + (dutyNow ? ' · ' + dutyNow : '');
+    const el = $(wheels[w]);
+    el.classList.remove('spin-fwd', 'spin-rev');
+    if (dir === 'fwd') { el.classList.add('spin-fwd'); el.style.animationDuration = (0.95 - (dutyNow / 255) * 0.65).toFixed(2) + 's'; }
+    if (dir === 'rev') { el.classList.add('spin-rev'); el.style.animationDuration = (0.95 - (dutyNow / 255) * 0.65).toFixed(2) + 's'; }
+    document.querySelectorAll('.wheel-box[data-wheel="' + w + '"] button').forEach(b => {
+      b.classList.toggle('active', !s.auto && b.dataset.motor === m.dir);
+    });
+  }
+  $('autoBadge').textContent = s.auto ? 'auto test running…' : '';
+
+  // servo
+  const sids = $('servoIds');
+  if (servoIds.length) {
+    sids.innerHTML = servoIds.map(id => `<span class="servo-chip">ID ${id}</span>`).join('');
+  } else {
+    sids.innerHTML = '<span class="tiny">no IDs yet — click Scan IDs</span>';
+  }
+  if (s.servo && s.servo.last) {
+    $('servoLast').textContent = s.servo.last.kind + ' = ' + s.servo.last.value;
+  } else {
+    $('servoLast').textContent = '—';
+  }
+
+  // LED preview
+  const led = s.led || { r: 0, g: 0, b: 0 };
+  const css = `rgb(${led.r}, ${led.g}, ${led.b})`;
+  const prev = $('ledPreview');
+  prev.style.background = css;
+  prev.style.boxShadow = (led.r || led.g || led.b) ? `0 0 26px ${css}` : '0 0 24px rgba(0,0,0,.4)';
+  $('svgLedGlow').style.fill = (led.r || led.g || led.b) ? css : 'rgba(0,0,0,0)';
+
+  appendLogs(s.logs);
+}
+
+async function refresh() {
+  try {
+    const s = await fetch('/api/state?since=' + lastSeq).then(r => r.json());
+    render(s);
+  } catch (e) { /* server down */ }
+}
+
+function dutyVal() { return parseInt($('duty').value, 10); }
+$('duty').addEventListener('input', () => { $('dutyVal').textContent = $('duty').value; });
+
+document.querySelectorAll('.wheel-box button').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const box = btn.closest('.wheel-box');
+    const wheel = box.dataset.wheel;
+    const dir = btn.dataset.motor;
+    try {
+      await api('/api/motor', { wheel, dir, duty: dutyVal() });
+      refresh();
+    } catch (e) { toast('Motor command failed: ' + e.message); }
+  });
+});
+$('allFwd').onclick = () => api('/api/motor', { wheel: 'ALL', dir: 'fwd', duty: dutyVal() }).then(refresh).catch(e => toast(e.message));
+$('allStop').onclick = () => api('/api/motor', { wheel: 'ALL', dir: 'stop' }).then(refresh).catch(e => toast(e.message));
+$('allRev').onclick = () => api('/api/motor', { wheel: 'ALL', dir: 'rev', duty: dutyVal() }).then(refresh).catch(e => toast(e.message));
+$('autoTest').onclick = () => api('/api/mt').then(refresh).catch(e => toast(e.message));
+
+$('scanBtn').onclick = async () => {
+  toast('Scanning I2C…');
+  try { const r = await api('/api/scan'); refresh(); if (r && r.ok === false) toast(r.error || 'scan failed'); }
+  catch (e) { toast(e.message); }
+};
+$('imuBtn').onclick = () => api('/api/imu').then(refresh).catch(e => toast(e.message));
+$('sampleBtn').onclick = () => api('/api/sample').then(refresh).catch(e => toast(e.message));
+
+$('servoScan').onclick = () => { toast('Scanning servo IDs…'); api('/api/servo', { action: 'scan' }).then(refresh).catch(e => toast(e.message)); };
+$('servoPos').onclick = () => api('/api/servo', { action: 'pos', id: parseInt($('servoId').value, 10) || 1 }).then(refresh).catch(e => toast(e.message));
+$('servoLoad').onclick = () => api('/api/servo', { action: 'load', id: parseInt($('servoId').value, 10) || 1 }).then(refresh).catch(e => toast(e.message));
+
+$('ledColor').addEventListener('input', () => {
+  const h = $('ledColor').value;
+  $('ledR').value = parseInt(h.slice(1, 3), 16);
+  $('ledG').value = parseInt(h.slice(3, 5), 16);
+  $('ledB').value = parseInt(h.slice(5, 7), 16);
+});
+function ledArgs() {
+  return { r: parseInt($('ledR').value, 10) || 0, g: parseInt($('ledG').value, 10) || 0, b: parseInt($('ledB').value, 10) || 0 };
+}
+$('ledOnboard').onclick = () => api('/api/led', Object.assign({ ext: false }, ledArgs())).then(refresh).catch(e => toast(e.message));
+$('ledExt').onclick = () => api('/api/led', Object.assign({ ext: true }, ledArgs())).then(refresh).catch(e => toast(e.message));
+$('ledOff').onclick = () => api('/api/led', { r: 0, g: 0, b: 0, ext: false }).then(refresh).catch(e => toast(e.message));
+
+$('clearLog').onclick = () => { $('console').innerHTML = ''; };
+
+refresh();
+setInterval(refresh, 600);
+</script>
+</body>
+</html>

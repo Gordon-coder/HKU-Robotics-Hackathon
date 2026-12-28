@@ -95,6 +95,7 @@ static void printHelp() {
   Serial.println("  help                 this list");
   Serial.println("  scan                 I2C scan (expects 0x68 MPU6050)");
   Serial.println("  imu [n]              read n MPU6050 samples (default 5)");
+  Serial.println("  sample (s)           one IMU sample for dashboard polling");
   Serial.println("  m <FL|FR|RL|RR|ALL> <fwd|rev|stop> [0-255]");
   Serial.println("  mt                   run automatic motor test (all wheels, ramp)");
   Serial.println("  ss                   scan bus-servo IDs 1..20 (Feetech/STS ping)");
@@ -310,6 +311,21 @@ static void handleLine(String line) {
   if (cmd == "imu") {
     if (ntok >= 2) imuSample(atoi(tok[1].c_str()));
     else { imuInfo(); imuSample(5); }
+    return;
+  }
+  if (cmd == "sample" || cmd == "s") {
+    if (!mpuInit()) { Serial.println("MPU6050 init failed"); return; }
+    int16_t ax, ay, az, gx, gy, gz;
+    mpuReadRaw(ax, ay, az, gx, gy, gz);
+    float axg = ax / 16384.0f, ayg = ay / 16384.0f, azg = az / 16384.0f;
+    float pitch = atan2f(-axg, sqrtf(ayg * ayg + azg * azg)) * 57.2958f;
+    float roll  = atan2f( ayg, azg) * 57.2958f;
+    Serial.print("accel(g) ");
+    Serial.print(axg, 2); Serial.print(" "); Serial.print(ayg, 2); Serial.print(" "); Serial.print(azg, 2);
+    Serial.print("  gyro(dps) ");
+    Serial.print(gx / 131.0f, 1); Serial.print(" "); Serial.print(gy / 131.0f, 1); Serial.print(" "); Serial.print(gz / 131.0f, 1);
+    Serial.print("  pitch "); Serial.print(pitch, 1);
+    Serial.print(" roll "); Serial.println(roll, 1);
     return;
   }
   if (cmd == "m" || cmd == "motor") {
