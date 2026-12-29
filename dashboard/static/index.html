@@ -88,6 +88,13 @@
   .wheel-box .btns{display:flex;gap:6px}
   .wheel-box .btns button{flex:1;padding:6px 4px;font-size:11.5px}
   .slider-row{display:flex;align-items:center;gap:10px;margin:8px 0 12px}
+  .dpad-wrap{display:flex;gap:14px;align-items:center;margin:10px 0 8px;flex-wrap:wrap}
+  .dpad{display:grid;grid-template-columns:repeat(3,54px);grid-template-rows:repeat(3,44px);gap:6px}
+  .dpad button{padding:0;font-size:17px;display:flex;align-items:center;justify-content:center}
+  .dpad .stop{font-size:11px;letter-spacing:.5px}
+  .dpad-side{display:flex;flex-direction:column;gap:6px;flex:1;min-width:120px}
+  .dpad-side button{padding:9px 8px}
+  .dpad button.active,.dpad-side button.active{outline:2px solid var(--cyan);box-shadow:0 0 12px rgba(34,211,238,.35)}
   .slider-row span{font-family:var(--mono);font-size:12px;color:var(--cyan);min-width:34px;text-align:right}
 
   /* devices / servo / led */
@@ -268,6 +275,24 @@
       <input type="range" id="duty" min="0" max="255" value="150" step="5">
       <span id="dutyVal">150</span>
     </div>
+    <div class="dpad-wrap">
+      <div class="dpad">
+        <button class="ghost" data-drive="fwd_left" title="Forward-left">↖</button>
+        <button class="primary" data-drive="fwd" title="Forward">↑</button>
+        <button class="ghost" data-drive="fwd_right" title="Forward-right">↗</button>
+        <button class="primary" data-drive="left" title="Strafe left">←</button>
+        <button class="red stop" data-drive="stop" title="Stop">STOP</button>
+        <button class="primary" data-drive="right" title="Strafe right">→</button>
+        <button class="ghost" data-drive="back_left" title="Back-left">↙</button>
+        <button class="primary" data-drive="back" title="Backward">↓</button>
+        <button class="ghost" data-drive="back_right" title="Back-right">↘</button>
+      </div>
+      <div class="dpad-side">
+        <button data-drive="spin_left">⟲ Rotate left</button>
+        <button data-drive="spin_right">Rotate right ⟳</button>
+      </div>
+    </div>
+    <div class="tiny" style="margin:0 0 12px">Mecanum drive: click a direction to move, STOP to halt. Keyboard: arrows/WASD hold-to-drive, Q/E/Z/C diagonals, J/L rotate.</div>
     <div class="wheel-grid">
       <div class="wheel-box" data-wheel="FL">
         <div class="wh"><span class="wname">FL</span><span class="wdir" id="wd-FL">stop</span></div>
@@ -596,6 +621,36 @@ $('ledExt').onclick = () => api('/api/led', Object.assign({ ext: true }, ledArgs
 $('ledOff').onclick = () => api('/api/led', { r: 0, g: 0, b: 0, ext: false }).then(refresh).catch(e => toast(e.message));
 
 $('clearLog').onclick = () => { $('console').innerHTML = ''; };
+
+let activeDrive = 'stop';
+function drive(dir) {
+  activeDrive = dir;
+  document.querySelectorAll('[data-drive]').forEach(b => b.classList.toggle('active', b.dataset.drive === dir));
+  return api('/api/drive', { dir, duty: dutyVal() }).then(refresh).catch(e => toast(e.message));
+}
+document.querySelectorAll('[data-drive]').forEach(btn => {
+  btn.addEventListener('click', () => drive(btn.dataset.drive));
+});
+$('duty').addEventListener('change', () => { if (activeDrive !== 'stop') drive(activeDrive); });
+const DRIVE_KEYS = {
+  arrowup: 'fwd', w: 'fwd', arrowdown: 'back', s: 'back',
+  arrowleft: 'left', a: 'left', arrowright: 'right', d: 'right',
+  q: 'fwd_left', e: 'fwd_right', z: 'back_left', c: 'back_right',
+  j: 'spin_left', l: 'spin_right',
+};
+window.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  const dir = DRIVE_KEYS[e.key.toLowerCase()];
+  if (!dir || e.repeat) return;
+  e.preventDefault();
+  drive(dir);
+});
+window.addEventListener('keyup', (e) => {
+  const dir = DRIVE_KEYS[e.key.toLowerCase()];
+  if (!dir) return;
+  e.preventDefault();
+  drive('stop');
+});
 
 document.querySelectorAll('[data-tft]').forEach(btn => {
   btn.addEventListener('click', async () => {

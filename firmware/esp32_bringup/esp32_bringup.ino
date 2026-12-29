@@ -65,6 +65,7 @@ static const char *NUS_RX  = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
 static const char *NUS_TX  = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
 
 static bool bleConnected = false;
+static volatile bool bleNeedAdv = false;
 static BLECharacteristic *bleTxChar = nullptr;
 static void bleEmitByte(uint8_t c);
 static void handleLine(String line);
@@ -138,12 +139,13 @@ class BleRxCallbacks : public BLECharacteristicCallbacks {
 class BleServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer *s) override {
     bleConnected = true;
+    bleNeedAdv = false;
     Log.println("BLE connected");
   }
   void onDisconnect(BLEServer *s) override {
     bleConnected = false;
-    Log.println("BLE disconnected; advertising again");
-    BLEDevice::startAdvertising();
+    bleNeedAdv = true;   // loop restarts advertising after the stack settles
+    Log.println("BLE disconnected");
   }
 };
 
@@ -312,6 +314,8 @@ static void printHelp() {
   Log.println("  imu [n]              read n MPU6050 samples (default 5)");
   Log.println("  sample (s)           one IMU sample for dashboard polling");
   Log.println("  m <FL|FR|RL|RR|ALL> <fwd|rev|stop> [0-255]");
+  Log.println("  drive <dir> [0-255]  mecanum move: fwd/back/left/right/fwd_left/fwd_right/");
+  Log.println("                       back_left/back_right/spin_left/spin_right/stop");
   Log.println("  wheels [dc|servo]    wheel output mode (default dc = DRV8833 H-bridge)");
   Log.println("  trim <FL|FR|RL|RR|ALL> <us>  servo neutral trim offset (-100..100)");
   Log.println("  pca                  re-probe PCA9685 at 0x40 (servo ch0-3)");
@@ -491,6 +495,35 @@ static void printMotors() {
   }
 }
 
+// Mecanum mixing: vx forward, vy right, w clockwise (spin_right).
+// wheel order in MOTORS[] is FL, FR, RL, RR.
+static void driveWheels(const char *dir, int duty) {
+  int vx = 0, vy = 0, w = 0;
+  String d(dir); d.toLowerCase();
+  if (d == "fwd" || d == "forward") vx = 1;
+  else if (d == "back" || d == "backward") vx = -1;
+  else if (d == "left") vy = -1;
+  else if (d == "right") vy = 1;
+  else if (d == "fwd_left" || d == "forward_left") { vx = 1; vy = -1; }
+  else if (d == "fwd_right" || d == "forward_right") { vx = 1; vy = 1; }
+  else if (d == "back_left" || d == "backward_left") { vx = -1; vy = -1; }
+  else if (d == "back_right" || d == "backward_right") { vx = -1; vy = 1; }
+  else if (d == "spin_left" || d == "rot_left" || d == "ccw") w = -1;
+  else if (d == "spin_right" || d == "rot_right" || d == "cw") w = 1;
+  else if (d == "stop") { stopAllMotors(); Log.println("drive stop"); return; }
+  else { Log.println("unknown drive dir (fwd/back/left/right/diagonals/spin_left/spin_right/stop)"); return; }
+  int raw[4] = {
+    vx + vy + w,   // FL
+    vx - vy - w,   // FR
+    vx - vy + w,   // RL
+    vx + vy - w    // RR
+  };
+  int mx = 1;
+  for (int i = 0; i < 4; i++) { int a = abs(raw[i]); if (a > mx) mx = a; }
+  for (int i = 0; i < 4; i++) setMotor(MOTORS[i].name, raw[i] * duty / mx);
+  Log.print("drive "); Log.print(d); Log.print(" @"); Log.println(duty);
+}
+
 static void motorTestAll() {
   Log.println("Motor auto-test: each wheel forward 1.2s, stop, reverse 1.2s, stop, ramp.");
   const char *order[] = {"FL", "FR", "RL", "RR"};
@@ -651,6 +684,12 @@ static void handleLine(String line) {
     }
     return;
   }
+  if (cmd == "drive" || cmd == "d") {
+    if (ntok < 2) { Log.println("usage: drive <fwd|back|left|right|fwd_left|fwd_right|back_left|back_right|spin_left|spin_right|stop> [duty]"); return; }
+    int duty = (ntok >= 3) ? atoi(tok[2].c_str()) : 150;
+    driveWheels(tok[1].c_str(), constrain(duty, 0, 255));
+    return;
+  }
   if (cmd == "mt") { motorTestAll(); return; }
   if (cmd == "ss") { servoScan(); return; }
   if (cmd == "spos" || cmd == "sload") {
@@ -741,5 +780,11 @@ void loop() {
     handleLine(line);
   }
   blePollCommands();
+  if (bleNeedAdv && !bleConnected) {
+    bleNeedAdv = false;
+    delay(150);
+    BLEDevice::startAdvertising();
+    Serial.println("BLE advertising restarted");
+  }
   delay(5);
 }

@@ -46,6 +46,15 @@ TRANSPORT = os.environ.get("TILEGUARD_TRANSPORT", "auto").lower()
 BLE_NAME = os.environ.get("TILEGUARD_BLE_NAME", "TileGuard")
 NUS_RX = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
 NUS_TX = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
+# Mecanum mixing vectors: (vx forward, vy right, w clockwise)
+DRIVE_VECTORS = {
+    "stop": (0, 0, 0),
+    "fwd": (1, 0, 0), "back": (-1, 0, 0),
+    "left": (0, -1, 0), "right": (0, 1, 0),
+    "fwd_left": (1, -1, 0), "fwd_right": (1, 1, 0),
+    "back_left": (-1, -1, 0), "back_right": (-1, 1, 0),
+    "spin_left": (0, 0, -1), "spin_right": (0, 0, 1),
+}
 
 
 class Hub:
@@ -71,6 +80,7 @@ class Hub:
             "led": {"r": 0, "g": 0, "b": 0, "ext": False},
             "motors": {w: {"dir": "stop", "duty": 0} for w in ("FL", "FR", "RL", "RR")},
             "auto": False,
+            "drive": "stop",
             "last_cmd": None,
             "last_cmd_at": None,
         }
@@ -141,6 +151,22 @@ class Hub:
             self._refresh_conn()
 
     # ---------------- Bluetooth LE link ----------------
+    @staticmethod
+    def _clear_stale_ble():
+        """BlueZ keeps a stale LE connection after a crashed/restarted server;
+        drop it so the ESP32 leaves connected state and advertises again."""
+        try:
+            out = subprocess.run(["bluetoothctl", "devices", "Connected"],
+                                 capture_output=True, text=True, timeout=3).stdout
+            for line in out.splitlines():
+                if BLE_NAME in line:
+                    m = re.search(r"Device ([0-9A-F:]{17})", line)
+                    if m:
+                        subprocess.run(["bluetoothctl", "disconnect", m.group(1)],
+                                       capture_output=True, text=True, timeout=5)
+        except Exception:
+            pass
+
     def _ble_thread(self):
         try:
             asyncio.run(self._ble_main())
@@ -148,6 +174,7 @@ class Hub:
             print(f"[dashboard] BLE thread stopped: {e}", flush=True)
 
     async def _ble_main(self):
+        self._clear_stale_ble()
         while True:
             if TRANSPORT != "ble":
                 with self.lock:
@@ -185,6 +212,7 @@ class Hub:
                         self._log("BLE disconnected")
                 if was:
                     print("[dashboard] BLE disconnected", flush=True)
+            self._clear_stale_ble()
             await asyncio.sleep(1.0)
 
     def _ble_notify(self, _sender, data):
@@ -341,6 +369,11 @@ class Hub:
             elif now - last_scan > 6.0:
                 last_scan = now
                 self.send("scan", wait=1.1)
+                with self.lock:
+                    has_mpu = 0x68 in self.state["i2c"]
+                if has_mpu:
+                    # scan saw the MPU6050: init it so the poller starts sampling
+                    self.send("imu 1", wait=0.9)
 
     def snapshot(self, since_seq=0):
         with self.lock:
@@ -427,6 +460,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(HUB.send("imu 5", wait=1.4))
             elif path == "/api/sample":
                 self._json(HUB.send("sample", wait=0.55))
+            elif path == "/api/drive":
+                d = str(data.get("dir", "stop")).lower()
+                if d not in DRIVE_VECTORS:
+                    self._json({"ok": False, "error": "bad drive dir"}, 400)
+                    return
+                duty = max(0, min(255, int(data.get("duty", 150))))
+                vx, vy, w = DRIVE_VECTORS[d]
+                raw = (vx + vy + w, vx - vy - w, vx - vy + w, vx + vy - w)
+                mx = max(1, max(abs(v) for v in raw))
+                r = HUB.send(f"drive {d} {duty}", wait=0.35)
+                with HUB.lock:
+                    for i, wheel in enumerate(("FL", "FR", "RL", "RR")):
+                        sp = int(raw[i] * duty / mx)
+                        st["motors"][wheel] = {
+                            "dir": "fwd" if sp > 0 else ("rev" if sp < 0 else "stop"),
+                            "duty": abs(sp),
+                        }
+                    st["drive"] = d
+                self._json(r)
             elif path == "/api/motor":
                 wheel = str(data.get("wheel", "ALL")).upper()
                 direction = str(data.get("dir", "stop")).lower()
