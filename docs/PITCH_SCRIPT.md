@@ -11,10 +11,11 @@ servo probe and measures the displacement — so instead of "looks loose", we ge
 an objective reading. Faults are chalk-marked on the spot, and every result is
 logged into a condition map that tells the city which tiles to repair first.
 
-This prototype is built on an ESP32-S3: four 360-degree servos through a PCA9685
-drive the mecanum wheels, the MPU6050 tracks heading and tilt, and the bus servo
-provides the press-test feedback. A TFT shows status on the robot, and our
-Bluetooth dashboard gives live telemetry and manual control over the same link.
+This prototype is built on an ESP32-S3: two DRV8833 H-bridge drivers control the
+four mecanum wheels' DC gear motors, an MPU6050 tracks heading and tilt, and a
+serial bus servo provides the press-test displacement feedback. A small TFT shows
+status on the robot, and a Bluetooth dashboard streams live telemetry and lets us
+drive and test it wirelessly.
 
 The goal is simple: safer pavements, lower inspection cost, and repair data the
 city can actually act on. That's TileGuard.
