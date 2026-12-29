@@ -2,3 +2,4 @@
 .venv/*
 .env
 firmware/esp32_bringup/build/
+*.bak
