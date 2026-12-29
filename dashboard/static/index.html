@@ -261,8 +261,8 @@
 
   <!-- MOTORS -->
   <section class="card">
-    <h2>Wheel outputs — DRV8833 or 360° servos <span class="tiny" id="autoBadge"></span></h2>
-    <div class="warn">Lift wheels off the bench before tests. 360° servos (default): PCA9685 ch0-3 (FL/FR/RL/RR) on the I2C bus, V+ from a separate 5–6 V BEC (≥5 A), common GND. DC mode (DRV8833): VM from fused battery, never ESP32 3V3/5V.</div>
+    <h2>Wheel outputs — DRV8833 (default) or 360° servos <span class="tiny" id="autoBadge"></span></h2>
+    <div class="warn">Lift wheels off the bench before tests. Default DC mode (2× DRV8833): VM from a separate fused battery, common GND only, never ESP32 3V3/5V. Servo mode available with <code>wheels servo</code> (PCA9685 ch0-3, 5–6 V BEC).</div>
     <div class="slider-row">
       <span style="color:var(--mut);min-width:42px">Duty</span>
       <input type="range" id="duty" min="0" max="255" value="150" step="5">

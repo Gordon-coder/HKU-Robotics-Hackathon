@@ -190,11 +190,10 @@ static const MotorPins MOTORS[] = {
 };
 static const int MOTOR_COUNT = sizeof(MOTORS) / sizeof(MOTORS[0]);
 
-// Wheel output mode: true = 360-deg continuous-rotation servos on each wheel's
-// IN1 pin (GPIO5/7/16/18) at 50 Hz; false = DRV8833/TB6612 H-bridge (analogWrite).
-// Default is servo mode since the bench has no DC drivers yet; switch with
-// the 'wheels dc' command when an H-bridge is fitted.
-static bool wheelServoMode = true;
+// Wheel output mode: false = DRV8833/TB6612 H-bridge (analogWrite, default now
+// that the DC drivers are fitted); true = 360-deg servos on PCA9685 ch0-3
+// (fallback: direct GPIO5/7/16/18 at 50 Hz). Switch with 'wheels servo|dc'.
+static bool wheelServoMode = false;
 static int wheelTrimUs[MOTOR_COUNT] = {0, 0, 0, 0};
 
 // PCA9685 16-ch PWM driver (default I2C 0x40): servo channels 0..3 = FL,FR,RL,RR.
@@ -313,7 +312,7 @@ static void printHelp() {
   Log.println("  imu [n]              read n MPU6050 samples (default 5)");
   Log.println("  sample (s)           one IMU sample for dashboard polling");
   Log.println("  m <FL|FR|RL|RR|ALL> <fwd|rev|stop> [0-255]");
-  Log.println("  wheels [dc|servo]    wheel output mode (default servo = 360 servos)");
+  Log.println("  wheels [dc|servo]    wheel output mode (default dc = DRV8833 H-bridge)");
   Log.println("  trim <FL|FR|RL|RR|ALL> <us>  servo neutral trim offset (-100..100)");
   Log.println("  pca                  re-probe PCA9685 at 0x40 (servo ch0-3)");
   Log.println("  mt                   run automatic motor test (all wheels, ramp)");
